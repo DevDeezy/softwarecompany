@@ -1,0 +1,8 @@
+:HL["/softwarecompany/platform/_next/static/chunks/2s2d4tjmiweva.css","style"]
+:HL["/softwarecompany/platform/_next/static/media/7c42b85337e0c4bb-s.p.012bmydply3go.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/softwarecompany/platform/_next/static/media/c0680f1bdb3a2e90-s.p.1gsd1jahc5dg_.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+4:[["children",{"s":"__PAGE__","h":160}]]
+3:[["children",{"s":{"n":"id","t":"d","k":"prop-celas","s":["nova"]},"h":96,"c":"$Q4"}]]
+2:[["children",{"s":"propostas","h":96,"c":"$Q3"}]]
+1:[["children",{"s":"(app)","h":96,"c":"$Q2"}]]
+0:{"b":"y5YGOkY2xxBUk-aBoY5TV","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
