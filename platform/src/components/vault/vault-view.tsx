@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { formatDate, formatDateShort } from "@/lib/format"
 import { DOC_TONE_LABEL, toneForDoc } from "@/lib/labels"
+import { withBasePath } from "@/lib/base-path"
 import {
   sharePath,
   subDocumentTone,
@@ -46,7 +47,7 @@ export function VaultView() {
   }
 
   async function copyLink() {
-    const url = `${window.location.origin}${sharePath()}`
+    const url = `${window.location.origin}${withBasePath(sharePath())}`
     try {
       await navigator.clipboard.writeText(url)
       toast.success("Ligação copiada. Não expira nesta demonstração.")
@@ -206,7 +207,7 @@ export function VaultView() {
           {can("partilha") ? (
             <>
               <p className="rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
-                {sharePath()}
+                {withBasePath(sharePath())}
               </p>
               <p className="text-sm text-muted-foreground">
                 Inclui o alvará, os seguros, as certidões fiscais e os ISO que

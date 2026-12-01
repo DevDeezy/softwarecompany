@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { PageHeader, StatusPill, UpgradeNote } from "@/components/common"
 import { Button } from "@/components/ui/button"
@@ -12,8 +12,9 @@ import { useWorkspace } from "@/lib/workspace"
 import { tenders } from "@/mock/tenders"
 import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
 
-export function ProposalCreate({ initialTenderId }: { initialTenderId?: string }) {
+export function ProposalCreate() {
   const router = useRouter()
+  const initialTenderId = useSearchParams().get("concurso") ?? undefined
   const { can, createProposal, proposals } = useWorkspace()
   const openTenders = useMemo(
     () => tenders.filter((tender) => tenderStatus(tender) !== "encerrado"),

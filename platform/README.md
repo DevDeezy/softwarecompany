@@ -15,7 +15,7 @@ The signed-in shell has a sidebar, a top bar, and a switch for the mock role and
 7. **Propostas** — generate a draft from a tender, edit sections, keep version history, and press PDF or Word. Those exports only show a toast. Plus and above. The nav item shows a lock on Core.
 8. **Definições** — plan cards (Core 40 €, Plus 70 €, Full 120 €, Enterprise 200 € per month, ex-VAT), seats, and the role matrix. An administrator can change the plan to see what each tier opens.
 
-The public pack lives at `/partilha/dossie-tejo-norte-2026`. It does not require the mock session.
+The public pack lives at `/partilha/dossie-tejo-norte-2026` under the app base path (`/softwarecompany/platform` on GitHub Pages). It does not require the mock session.
 
 A read-only JSON view of the same tenders is `GET /api/concursos`. The screens do not depend on it. They import the TypeScript modules under `src/mock`.
 
@@ -43,13 +43,10 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000/softwarecompany/platform](http://localhost:3000/softwarecompany/platform). The base path matches the live GitHub Pages URL.
 
 ```bash
 npm run build
-npm start
 ```
 
-`npm run lint` runs ESLint.
-
-The dev server is only for this app. The marketing site at the repository root is still the static GitHub Pages site and is not built or replaced by this project.
+`npm run build` writes a static export to `out/` (`output: 'export'`). GitHub Pages publishes that folder at `/softwarecompany/platform/` and keeps the Northline site at the repository root. `npm run lint` runs ESLint.

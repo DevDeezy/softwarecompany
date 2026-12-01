@@ -7,23 +7,10 @@ export const metadata: Metadata = {
   title: "Nova proposta",
 };
 
-export default function NewProposalPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ concurso?: string }>;
-}) {
+export default function NewProposalPage() {
   return (
     <Suspense fallback={<ShellFallback />}>
-      <NewProposalBody searchParams={searchParams} />
+      <ProposalCreate />
     </Suspense>
   );
-}
-
-async function NewProposalBody({
-  searchParams,
-}: {
-  searchParams: Promise<{ concurso?: string }>;
-}) {
-  const params = await searchParams;
-  return <ProposalCreate initialTenderId={params.concurso} />;
 }

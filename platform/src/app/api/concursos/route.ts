@@ -1,6 +1,8 @@
 import { REFERENCE_DATE } from "@/mock/taxonomy";
 import { tenders } from "@/mock/tenders";
 
+export const dynamic = "force-static";
+
 export function GET() {
   return Response.json({
     fase: 1,
