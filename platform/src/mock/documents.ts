@@ -1,0 +1,193 @@
+import type { Subcontractor, VaultDocument } from "@/lib/types"
+
+export const SHARE_TOKEN = "dossie-tejo-norte-2026"
+
+export const VAULT_DOCUMENTS: VaultDocument[] = [
+  {
+    id: "doc-alvara",
+    name: "Alvará de empreiteiro de obras públicas",
+    issuer: "IMPIC, I.P.",
+    reference: "Alvará n.º 84721",
+    group: "Alvará",
+    issuedAt: "2016-04-12",
+    expiresAt: null,
+    indefinite: true,
+    note: "Válido por tempo indeterminado. Próxima verificação de requisitos a 15 de junho de 2027.",
+  },
+  {
+    id: "doc-at-seguro",
+    name: "Seguro de acidentes de trabalho",
+    issuer: "Fidelidade",
+    reference: "Apólice AT-22918",
+    group: "Seguros",
+    issuedAt: "2025-12-18",
+    expiresAt: "2026-12-18",
+    note: "Cobre os trabalhadores em território nacional, condição do alvará.",
+  },
+  {
+    id: "doc-rc",
+    name: "Seguro de responsabilidade civil",
+    issuer: "Zurich",
+    reference: "Apólice RC-10442",
+    group: "Seguros",
+    issuedAt: "2026-05-02",
+    expiresAt: "2027-05-02",
+  },
+  {
+    id: "doc-at",
+    name: "Certidão de não dívida à Autoridade Tributária",
+    issuer: "Autoridade Tributária e Aduaneira",
+    reference: "Certidão AT 2026/44192",
+    group: "Fiscal",
+    issuedAt: "2026-09-04",
+    expiresAt: "2026-12-04",
+    note: "Pedida para juntar às propostas de dezembro. Renovar antes do prazo da Escola de Celas.",
+  },
+  {
+    id: "doc-ss",
+    name: "Declaração de situação contributiva regularizada",
+    issuer: "Segurança Social",
+    reference: "SS-DC 88211/2026",
+    group: "Fiscal",
+    issuedAt: "2026-09-28",
+    expiresAt: "2026-12-28",
+  },
+  {
+    id: "doc-iso9001",
+    name: "ISO 9001:2015 — Sistema de gestão da qualidade",
+    issuer: "APCER",
+    reference: "CERT-9001-441",
+    group: "Qualidade",
+    issuedAt: "2024-09-14",
+    expiresAt: "2027-09-14",
+  },
+  {
+    id: "doc-iso14001",
+    name: "ISO 14001:2015 — Sistema de gestão ambiental",
+    issuer: "APCER",
+    reference: "CERT-14001-228",
+    group: "Qualidade",
+    issuedAt: "2024-09-14",
+    expiresAt: "2027-09-14",
+  },
+  {
+    id: "doc-iso45001",
+    name: "ISO 45001:2018 — Segurança e saúde no trabalho",
+    issuer: "APCER",
+    reference: "CERT-45001-117",
+    group: "Qualidade",
+    issuedAt: "2023-12-20",
+    expiresAt: "2026-12-20",
+    note: "Vários cadernos de encargos pedem este certificado ou equivalente.",
+  },
+  {
+    id: "doc-impic",
+    name: "Comprovativo de situação regularizada perante o IMPIC",
+    issuer: "IMPIC, I.P.",
+    reference: "IMPIC-REG 2026/09",
+    group: "Alvará",
+    issuedAt: "2026-08-02",
+    expiresAt: "2026-11-02",
+    note: "O comprovativo trimestral usado no outono já caducou. Emitir novo antes de entregar propostas.",
+  },
+  {
+    id: "doc-seguranca",
+    name: "Certificado do técnico de segurança no trabalho",
+    issuer: "ACT",
+    reference: "CAP-TST 33190",
+    group: "Segurança",
+    issuedAt: "2024-03-01",
+    expiresAt: "2027-03-01",
+  },
+]
+
+export const PACK_DOCUMENT_IDS = [
+  "doc-alvara",
+  "doc-at-seguro",
+  "doc-rc",
+  "doc-at",
+  "doc-ss",
+  "doc-iso9001",
+  "doc-iso45001",
+  "doc-seguranca",
+]
+
+export const SUBCONTRACTORS: Subcontractor[] = [
+  {
+    id: "sub-electro",
+    name: "ElectroDouro, Lda.",
+    nipc: "509 441 228",
+    specialty: "Instalações elétricas de baixa tensão",
+    contact: "Ana Ribeiro",
+    email: "ana.ribeiro@electrodouro.pt",
+    documents: [
+      {
+        id: "sub-electro-alvara",
+        name: "Alvará — 4.ª categoria, 1.ª subcategoria, classe 3",
+        expiresAt: "2027-08-01",
+      },
+      {
+        id: "sub-electro-seguro",
+        name: "Seguro de acidentes de trabalho",
+        expiresAt: null,
+        missing: true,
+      },
+      {
+        id: "sub-electro-at",
+        name: "Certidão de não dívida à AT",
+        expiresAt: null,
+        missing: true,
+      },
+    ],
+  },
+  {
+    id: "sub-mondego",
+    name: "Pinturas do Mondego, Lda.",
+    nipc: "506 778 120",
+    specialty: "Estuques, pinturas e revestimentos",
+    contact: "Paulo Henriques",
+    email: "paulo.henriques@mondego-pinturas.pt",
+    documents: [
+      {
+        id: "sub-mondego-alvara",
+        name: "Alvará — 1.ª categoria, 5.ª subcategoria, classe 3",
+        expiresAt: "2027-11-30",
+      },
+      {
+        id: "sub-mondego-iso",
+        name: "ISO 9001:2015",
+        expiresAt: "2026-10-01",
+      },
+      {
+        id: "sub-mondego-rc",
+        name: "Seguro de responsabilidade civil",
+        expiresAt: "2027-02-01",
+      },
+    ],
+  },
+  {
+    id: "sub-oeste",
+    name: "Fundações do Oeste, S.A.",
+    nipc: "503 992 110",
+    specialty: "Estruturas e elementos de betão",
+    contact: "Sónia Melo",
+    email: "sonia.melo@fundacoesoeste.pt",
+    documents: [
+      {
+        id: "sub-oeste-alvara",
+        name: "Alvará — 1.ª categoria, 1.ª subcategoria, classe 5",
+        expiresAt: "2028-01-15",
+      },
+      {
+        id: "sub-oeste-seguro",
+        name: "Seguro de acidentes de trabalho",
+        expiresAt: "2027-06-30",
+      },
+      {
+        id: "sub-oeste-ss",
+        name: "Declaração da Segurança Social",
+        expiresAt: "2027-01-20",
+      },
+    ],
+  },
+]
