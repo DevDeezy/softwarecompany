@@ -16,6 +16,14 @@ export type ContractFilters = {
   offset: number;
 };
 
+export function baseContractUrl(externalId: string) {
+  return `https://www.base.gov.pt/Base4/pt/detalhe/?type=contratos&id=${encodeURIComponent(externalId)}`;
+}
+
+function withBaseUrl<T extends { externalId: string }>(row: T) {
+  return { ...row, baseUrl: baseContractUrl(row.externalId) };
+}
+
 const ORDER_BY: Record<ContractFilters["sort"], string> = {
   "published-desc": "c.publication_date DESC NULLS LAST, c.signing_date DESC",
   "published-asc": "c.publication_date ASC NULLS LAST",
@@ -83,7 +91,7 @@ export async function searchContracts(filters: ContractFilters) {
     ),
   ]);
   return {
-    data: rows.rows,
+    data: rows.rows.map((row) => withBaseUrl(row as { externalId: string })),
     total: Number(total.rows[0]?.count ?? 0),
     limit: filters.limit,
     offset: filters.offset,
@@ -104,5 +112,6 @@ export async function contractById(id: string) {
       WHERE id::text = $1 OR external_id = $1`,
     [id],
   );
-  return result.rows[0] ?? null;
+  const row = result.rows[0] as { externalId: string } | undefined;
+  return row ? withBaseUrl(row) : null;
 }

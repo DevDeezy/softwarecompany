@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { formatDateShort, formatEUR } from "@/lib/format"
+import { baseContractUrl } from "@/lib/paths"
 import { fetchRemoteContract, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 
 export function ContractByQuery() {
@@ -52,11 +53,14 @@ export function ContractByQuery() {
         <Item label="Anúncio" value={contract.announcementNumber || "—"} />
         <Item label="CPV" value={(contract.cpvCodes ?? []).join(", ") || "—"} />
       </dl>
-      {contract.sourceUrl ? (
-        <a href={contract.sourceUrl} className="text-sm underline-offset-4 hover:underline">
-          Ficha no portal BASE
-        </a>
-      ) : null}
+      <a
+        href={contract.baseUrl || baseContractUrl(contract.externalId)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-sm underline-offset-4 hover:underline"
+      >
+        Ver no BASE
+      </a>
     </article>
   )
 }

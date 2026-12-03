@@ -168,6 +168,7 @@ export type RemoteContract = {
   executionPlace: string | null
   announcementNumber: string | null
   sourceUrl: string | null
+  baseUrl?: string
 }
 
 export type ContractQuery = {

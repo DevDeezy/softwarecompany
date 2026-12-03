@@ -2,14 +2,14 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
-import { Search } from "lucide-react"
+import { ExternalLink, Search } from "lucide-react"
 import { EmptyState, PageHeader } from "@/components/common"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatDateShort, formatEUR } from "@/lib/format"
-import { contractPath } from "@/lib/paths"
+import { baseContractUrl, contractPath } from "@/lib/paths"
 import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 import { CONTRACT_LABELS } from "@/mock/taxonomy"
 
@@ -159,16 +159,28 @@ export function ContractList() {
       ) : (
         <div className="flex flex-col gap-3">
           {rows.map((contract) => (
-            <Link key={contract.id} href={contractPath(contract.id)} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-              <span className="block font-medium">{contract.object || contract.externalId}</span>
-              <span className="mt-1 block text-sm text-muted-foreground">
-                {contract.authorityName || "Adjudicante"} · {contract.winnerNames || "Adjudicatário"}
-              </span>
-              <span className="mt-2 block text-sm">
-                {contract.price ? formatEUR(Number(contract.price)) : "Sem preço"}
-                {contract.publicationDate ? ` · ${formatDateShort(String(contract.publicationDate).slice(0, 10))}` : ""}
-              </span>
-            </Link>
+            <div key={contract.id} className="flex items-start gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+              <Link href={contractPath(contract.id)} className="min-w-0 flex-1">
+                <span className="block font-medium">{contract.object || contract.externalId}</span>
+                <span className="mt-1 block text-sm text-muted-foreground">
+                  {contract.authorityName || "Adjudicante"} · {contract.winnerNames || "Adjudicatário"}
+                </span>
+                <span className="mt-2 block text-sm">
+                  {contract.price ? formatEUR(Number(contract.price)) : "Sem preço"}
+                  {contract.publicationDate ? ` · ${formatDateShort(String(contract.publicationDate).slice(0, 10))}` : ""}
+                </span>
+              </Link>
+              <a
+                href={contract.baseUrl || baseContractUrl(contract.externalId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Ver no BASE"
+                className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
+              >
+                <ExternalLink className="size-3.5" />
+                BASE
+              </a>
+            </div>
           ))}
           <div className="flex items-center justify-between text-sm">
             <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>

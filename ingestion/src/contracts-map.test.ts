@@ -27,4 +27,8 @@ test("maps a real contratos2026 record", () => {
   assert.equal(mapped.price, 9000);
   assert.equal(mapped.announcementNumber, "513/2026");
   assert.equal(mapped.executionDays, 81);
+  assert.equal(
+    mapped.sourceUrl,
+    "https://www.base.gov.pt/Base4/pt/detalhe/?type=contratos&id=12014814",
+  );
 });
