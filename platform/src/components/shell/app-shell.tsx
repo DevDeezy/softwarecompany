@@ -31,6 +31,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { formatEUR } from "@/lib/format"
 import { planAtLeast } from "@/lib/permissions"
 import { unreadCount } from "@/lib/queries"
+import { readToken } from "@/lib/session"
 import { useWorkspace } from "@/lib/workspace"
 import { PLANS, REFERENCE_DATE, ROLE_LABELS } from "@/mock/taxonomy"
 import { formatDate } from "@/lib/format"
@@ -133,14 +134,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (ready && !user) router.replace("/")
   }, [ready, user, router])
 
-  if (!user) {
-    return (
-      <>
-        <ShellFallback />
-        <div hidden>{children}</div>
-      </>
-    )
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !readToken()) router.replace("/")
+    }
+    window.addEventListener("pageshow", onShow)
+    return () => window.removeEventListener("pageshow", onShow)
+  }, [router])
+
+  function endSession() {
+    void logout().then(() => router.replace("/"))
   }
+
+  if (!user) return <ShellFallback />
 
   const unread = unreadCount(readAlertIds)
   const locked = (minPlan: PlanId) => !planAtLeast(plan.id, minPlan)
@@ -172,10 +178,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             unread={unread}
           />
         </div>
-        <div className="border-t border-sidebar-border px-4 py-4 text-[11px] leading-5 text-sidebar-foreground/55">
-          Anúncios públicos · dados.gov.pt
-          <br />
-          Referência {formatDate(REFERENCE_DATE)}
+        <div className="border-t border-sidebar-border px-3 py-3">
+          <button
+            type="button"
+            onClick={endSession}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+          >
+            <LogOut className="size-4 shrink-0" />
+            <span className="flex-1 text-left">Terminar sessão</span>
+          </button>
+          <p className="px-3 pt-3 text-[11px] leading-5 text-sidebar-foreground/55">
+            Anúncios públicos · dados.gov.pt
+            <br />
+            Referência {formatDate(REFERENCE_DATE)}
+          </p>
         </div>
       </aside>
 
@@ -195,13 +211,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
             >
               <div className="px-4 py-5">{brand}</div>
-              <div className="px-3">
-                <NavLinks
-                  pathname={pathname}
-                  onNavigate={() => setOpen(false)}
-                  locked={locked}
-                  unread={unread}
-                />
+              <div className="flex h-full flex-col">
+                <div className="px-3">
+                  <NavLinks
+                    pathname={pathname}
+                    onNavigate={() => setOpen(false)}
+                    locked={locked}
+                    unread={unread}
+                  />
+                </div>
+                <div className="mt-auto border-t border-sidebar-border px-3 py-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false)
+                      endSession()
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+                  >
+                    <LogOut className="size-4 shrink-0" />
+                    <span className="flex-1 text-left">Terminar sessão</span>
+                  </button>
+                </div>
               </div>
             </SheetContent>
           </Sheet>
@@ -253,14 +284,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  logout()
-                  router.replace("/")
-                }}
-              >
+              <DropdownMenuItem onClick={endSession}>
                 <LogOut />
-                Sair
+                Terminar sessão
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

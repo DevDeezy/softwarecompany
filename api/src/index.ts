@@ -103,8 +103,8 @@ app.get("/api/v1/auth/me", { preHandler: requireUser }, async (request) => {
   return { user: userJson(request.authUser!) };
 });
 
-app.post("/api/v1/auth/logout", async () => {
-  return { ok: true };
+app.post("/api/v1/auth/logout", async (_request, reply) => {
+  return reply.code(204).send();
 });
 
 app.get("/api/v1/users", { preHandler: requireUser }, async (request, reply) => {

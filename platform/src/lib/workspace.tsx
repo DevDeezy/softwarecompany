@@ -10,7 +10,7 @@ import {
 } from "react"
 import { buildDraftSections } from "@/lib/draft"
 import { allows } from "@/lib/permissions"
-import { isRemoteEnabled } from "@/lib/remote-api"
+import { isRemoteEnabled, logoutAccount } from "@/lib/remote-api"
 import {
   accountPlan,
   accountToUser,
@@ -165,7 +165,7 @@ type WorkspaceValue = {
   personas: User[]
   seats: User[]
   login: (userId: string) => void
-  logout: () => void
+  logout: () => Promise<void>
   setPlan: (planId: PlanId) => void
   saveRule: (rule: AlertRule) => void
   deleteRule: (id: string) => void
@@ -209,8 +209,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onUnauthorized = () => {
-      updatePersisted((current) => ({ ...current, userId: null }))
       clearSession()
+      updatePersisted(() => defaultPersisted())
     }
     window.addEventListener("portico-unauthorized", onUnauthorized)
     return () => window.removeEventListener("portico-unauthorized", onUnauthorized)
@@ -221,9 +221,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     updatePersisted((current) => ({ ...current, userId }))
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      if (isRemoteEnabled()) await logoutAccount()
+    } catch {
+      // Local session is cleared even if the API is unreachable.
+    }
     clearSession()
-    updatePersisted((current) => ({ ...current, userId: null }))
+    updatePersisted(() => defaultPersisted())
   }, [])
 
   const setPlan = useCallback((planId: PlanId) => {

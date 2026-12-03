@@ -95,6 +95,11 @@ export async function registerAccount(input: {
   }, { tolerate: true })
 }
 
+export async function logoutAccount() {
+  if (!readToken()) return
+  await request<void>("/api/v1/auth/logout", { method: "POST" }, { tolerate: true })
+}
+
 export async function loginAccount(email: string, password: string) {
   return request<{ token: string; user: Account }>("/api/v1/auth/login", {
     method: "POST",
