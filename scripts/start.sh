@@ -29,6 +29,5 @@ echo
 echo "API (dev profile): http://127.0.0.1:8080/api/v1/health"
 echo "Postgres (dev profile): 127.0.0.1:5432"
 if printf '%s\n' "${profiles[@]}" | grep -qx tunnel; then
-  echo "Looking for the quick-tunnel URL (may take a few seconds)..."
   ./scripts/tunnel-url.sh || true
 fi

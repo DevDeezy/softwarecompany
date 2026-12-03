@@ -21,6 +21,5 @@ Write-Host ""
 Write-Host "API (dev profile): http://127.0.0.1:8080/api/v1/health"
 Write-Host "Postgres (dev profile): 127.0.0.1:5432"
 if ($profiles -contains "tunnel") {
-  Write-Host "Looking for the quick-tunnel URL..."
   & "$PSScriptRoot/tunnel-url.ps1"
 }

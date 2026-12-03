@@ -33,7 +33,9 @@ services:
       - ./db/migrations:/migrations:ro
       - ./db/seed.sql:/seed/seed.sql:ro
       - ./db/migrate.sh:/migrate.sh:ro
-    entrypoint: ["/bin/bash", "/migrate.sh"]
+    # The mount is read-only, so strip CR into a pipe. A Windows checkout
+    # with core.autocrlf otherwise fails: set: pipefail\r: invalid option.
+    entrypoint: ["/bin/bash", "-c", "tr -d '\\015' < /migrate.sh | /bin/bash"]
     networks: [portico]
     restart: "no"
 

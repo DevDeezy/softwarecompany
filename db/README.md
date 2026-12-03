@@ -65,7 +65,7 @@ Windows PowerShell:
 .\scripts\tunnel-url.ps1
 ```
 
-Check it with `curl https://<that-host>/api/v1/health`.
+Check it with `curl https://<that-host>/api/v1/health`. When `TUNNEL_TOKEN` is set, both scripts print that the address is the hostname configured in Cloudflare and exit successfully.
 
 Named tunnel: in the Cloudflare Zero Trust dashboard create a tunnel, set the public hostname (for example `api.diogomendes.me`) to `http://api:8080`, and put the token in `.env` as `TUNNEL_TOKEN`. Restart with `./scripts/start.sh`. The connector uses that token instead of a quick tunnel.
 
