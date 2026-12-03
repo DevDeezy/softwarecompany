@@ -1,0 +1,96 @@
+import cron from "node-cron";
+import { pool } from "./store.js";
+import { reprocess, syncYear } from "./sync.js";
+
+function arg(name: string) {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  return process.argv[index + 1];
+}
+
+function yearFromArgs() {
+  const value = arg("--year");
+  const year = value ? Number(value) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 2012 || year > 2100) {
+    throw new Error(`Ano inválido: ${value}`);
+  }
+  return year;
+}
+
+async function claimJob() {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const picked = await client.query<{ id: string; payload: { year?: number; full?: boolean } }>(
+      `SELECT id, payload FROM jobs
+        WHERE status = 'queued' AND type = 'sync'
+        ORDER BY created_at
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1`,
+    );
+    const job = picked.rows[0];
+    if (!job) {
+      await client.query("COMMIT");
+      return null;
+    }
+    await client.query(`UPDATE jobs SET status = 'running', started_at = now() WHERE id = $1`, [job.id]);
+    await client.query("COMMIT");
+    return job;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function runJob(job: { id: string; payload: { year?: number; full?: boolean } }) {
+  try {
+    await syncYear({
+      year: job.payload.year ?? new Date().getUTCFullYear(),
+      full: Boolean(job.payload.full),
+      jobId: job.id,
+    });
+    await pool.query(`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE id = $1`, [job.id]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await pool.query(`UPDATE jobs SET status = 'failed', finished_at = now(), error = $2 WHERE id = $1`, [
+      job.id,
+      message,
+    ]);
+  }
+}
+
+async function daemon() {
+  const expression = process.env.SYNC_CRON || "0 */6 * * *";
+  console.log(JSON.stringify({ event: "daemon", cron: expression }));
+  cron.schedule(expression, () => {
+    syncYear({ year: new Date().getUTCFullYear(), full: false }).catch((error) => {
+      console.error(JSON.stringify({ event: "cron-failed", message: String(error) }));
+    });
+  });
+  for (;;) {
+    const job = await claimJob();
+    if (job) await runJob(job);
+    else await new Promise((resolve) => setTimeout(resolve, 15_000));
+  }
+}
+
+const command = process.argv[2] || "daemon";
+
+try {
+  if (command === "daemon") await daemon();
+  else if (command === "sync") {
+    await syncYear({ year: yearFromArgs(), full: process.argv.includes("--full") });
+  } else if (command === "reprocess") {
+    await reprocess();
+  } else {
+    console.error("Comandos: daemon | sync [--full] [--year YYYY] | reprocess");
+    process.exitCode = 2;
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+} finally {
+  if (command !== "daemon") await pool.end();
+}
