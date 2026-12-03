@@ -6,3 +6,4 @@ ingestion/node_modules
 ingestion/dist
 shared/node_modules
 shared/dist
+logs/

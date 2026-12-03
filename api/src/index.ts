@@ -12,6 +12,7 @@ import {
 } from "./auth.js";
 import { findUserForLogin, listUsers, pool, touchLogin, type AuthUser } from "./db.js";
 import { verifyPassword } from "./passwords.js";
+import { contractById, searchContracts } from "./contract-query.js";
 import { searchTenders } from "./tender-query.js";
 
 const app = Fastify({ logger: true });
@@ -179,6 +180,43 @@ app.get("/api/v1/tenders", { preHandler: requireUser }, async (request, reply) =
     return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
   }
   return searchTenders(parsed.data);
+});
+
+const contractQuery = z.object({
+  q: optionalText,
+  authorityNif: optionalText,
+  winnerNif: optionalText,
+  procedure: optionalText,
+  contractType: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum(["empreitada", "concessao", "acordo-quadro", "servicos"]).optional(),
+  ),
+  announcement: optionalText,
+  minPrice: optionalNumber,
+  maxPrice: optionalNumber,
+  dateFrom: optionalDate,
+  dateTo: optionalDate,
+  sort: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum(["published-desc", "published-asc", "price-desc", "price-asc", "signed-desc"]).default("published-desc"),
+  ),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+app.get("/api/v1/contracts", { preHandler: requireUser }, async (request, reply) => {
+  const parsed = contractQuery.safeParse(request.query);
+  if (!parsed.success) {
+    return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
+  }
+  return searchContracts(parsed.data);
+});
+
+app.get("/api/v1/contracts/:id", { preHandler: requireUser }, async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const contract = await contractById(id);
+  if (!contract) return reply.code(404).send({ error: "not_found", message: "Contrato desconhecido." });
+  return { contract };
 });
 
 app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, reply) => {

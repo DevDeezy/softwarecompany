@@ -341,7 +341,8 @@ export function TenderList() {
                             {tender.title}
                           </Link>
                           <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {tender.entity} · {tender.reference}
+                            {tender.entity}
+                            {tender.reference ? ` · ${tender.reference}` : ""}
                           </span>
                         </TableCell>
                         <TableCell>{tender.distrito || "—"}</TableCell>

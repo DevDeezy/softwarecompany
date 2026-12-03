@@ -17,14 +17,17 @@ import {
   tenderStatus,
 } from "@/lib/queries"
 import { useWorkspace } from "@/lib/workspace"
+import { RelatedContracts } from "@/components/contracts/related-contracts"
 import { cn } from "@/lib/utils"
 import type { Tender } from "@/lib/types"
 
 export function TenderDetail({ tender }: { tender: Tender }) {
   const { can } = useWorkspace()
   const status = tenderStatus(tender)
-  const licence = habilitacao(tender.subcategoryId, tender.alvaraClass)
-  const cover = coverageFor(tender)
+  const licence = tender.subcategoryId
+    ? safeHabilitacao(tender.subcategoryId, tender.alvaraClass || 1)
+    : null
+  const cover = tender.subcategoryId ? safeCoverage(tender) : null
   const canReadSummary = can("resumo-ia")
   const canDraft = can("propostas")
 
@@ -62,9 +65,11 @@ export function TenderDetail({ tender }: { tender: Tender }) {
           <StatusPill tone={toneForTender(status)}>
             {TENDER_STATUS_LABEL[status]}
           </StatusPill>
-          <StatusPill tone={cover.ok ? "success" : "warning"}>
-            {cover.ok ? "Coberto pelo alvará" : "Fora do alvará"}
-          </StatusPill>
+          {cover ? (
+            <StatusPill tone={cover.ok ? "success" : "warning"}>
+              {cover.ok ? "Coberto pelo alvará" : "Fora do alvará"}
+            </StatusPill>
+          ) : null}
           <StatusPill tone="info">{PROCEDURE_LABELS[tender.procedure]}</StatusPill>
           <StatusPill tone="neutral">{CONTRACT_LABELS[tender.contractType]}</StatusPill>
         </div>
@@ -159,8 +164,11 @@ export function TenderDetail({ tender }: { tender: Tender }) {
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
               <Fact label="Entidade adjudicante" value={`${tender.entity} (${tender.entityKind})`} />
-              <Fact label="Habilitação exigida" value={`${licence.long}. ${licence.subcategory.name}.`} />
-              <Fact label="Face ao nosso alvará" value={cover.reason} />
+              <Fact
+                label="Habilitação exigida"
+                value={licence ? `${licence.long}. ${licence.subcategory.name}.` : "Não indicada no anúncio."}
+              />
+              <Fact label="Face ao nosso alvará" value={cover?.reason ?? "Sem categoria para comparar."} />
               <Fact label={tender.priceLabel} value={`${formatEUR(tender.estimatedValue)}, sem IVA`} />
               {canDraft ? (
                 <Link
@@ -190,9 +198,26 @@ export function TenderDetail({ tender }: { tender: Tender }) {
             </CardContent>
           </Card>
         </div>
+        <RelatedContracts announcementNumber={tender.reference} />
       </div>
     </div>
   )
+}
+
+function safeHabilitacao(id: string, classe: number) {
+  try {
+    return habilitacao(id, classe)
+  } catch {
+    return null
+  }
+}
+
+function safeCoverage(tender: Tender) {
+  try {
+    return coverageFor(tender)
+  } catch {
+    return null
+  }
 }
 
 function Fact({ label, value }: { label: string; value: string }) {

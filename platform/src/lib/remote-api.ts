@@ -149,6 +149,59 @@ export async function fetchRemoteTenders(query: TenderQuery = {}): Promise<Tende
   }
 }
 
+export type RemoteContract = {
+  id: string
+  externalId: string
+  object: string | null
+  procedureType: string | null
+  contractTypes: string[]
+  cpvCodes: string[]
+  authorityName: string | null
+  authorityNif: string | null
+  winnerNames: string | null
+  winnerNifs: string[]
+  price: string | number | null
+  basePrice: string | number | null
+  signingDate: string | null
+  publicationDate: string | null
+  executionDays: number | null
+  executionPlace: string | null
+  announcementNumber: string | null
+  sourceUrl: string | null
+}
+
+export type ContractQuery = {
+  q?: string
+  authorityNif?: string
+  winnerNif?: string
+  procedure?: string
+  contractType?: string
+  announcement?: string
+  minPrice?: string
+  maxPrice?: string
+  dateFrom?: string
+  dateTo?: string
+  sort?: "published-desc" | "published-asc" | "price-desc" | "price-asc" | "signed-desc"
+  limit?: number
+  offset?: number
+}
+
+export async function fetchRemoteContracts(query: ContractQuery = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") params.set(key, String(value))
+  }
+  if (!params.has("limit")) params.set("limit", "25")
+  return request<{ data: RemoteContract[]; total: number; limit: number; offset: number }>(
+    `/api/v1/contracts?${params.toString()}`,
+  )
+}
+
+export async function fetchRemoteContract(id: string) {
+  const body = await request<{ contract: RemoteContract }>(`/api/v1/contracts/${encodeURIComponent(id)}`)
+  return body.contract
+}
+
 export async function fetchRemoteTender(id: string) {
   const body = await request<{ tender: RemoteTender & Record<string, unknown> }>(
     `/api/v1/tenders/${id}`,
@@ -193,7 +246,7 @@ function toUiTender(row: RemoteTender): Tender {
   const deadline = row.deadline ? day(row.deadline, "") : ""
   return {
     id: row.slug ?? row.id,
-    reference: row.announcementNumber ?? row.id,
+    reference: row.announcementNumber ?? "",
     procedureCode: row.id,
     title: row.title,
     object: row.object ?? row.title,

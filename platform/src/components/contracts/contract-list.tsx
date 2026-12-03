@@ -1,0 +1,186 @@
+"use client"
+
+import Link from "next/link"
+import { useEffect, useState } from "react"
+import { Search } from "lucide-react"
+import { EmptyState, PageHeader } from "@/components/common"
+import { FieldSelect } from "@/components/field-select"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { formatDateShort, formatEUR } from "@/lib/format"
+import { contractPath } from "@/lib/paths"
+import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
+import { CONTRACT_LABELS } from "@/mock/taxonomy"
+
+const PAGE_SIZE = 25
+const numberFormat = new Intl.NumberFormat("pt-PT")
+
+export function ContractList() {
+  const remote = isRemoteEnabled()
+  const [qInput, setQInput] = useState("")
+  const [q, setQ] = useState("")
+  const [contractType, setContractType] = useState("todos")
+  const [procedure, setProcedure] = useState("")
+  const [minPrice, setMinPrice] = useState("")
+  const [maxPrice, setMaxPrice] = useState("")
+  const [dateFrom, setDateFrom] = useState("")
+  const [dateTo, setDateTo] = useState("")
+  const [sort, setSort] = useState("published-desc")
+  const [page, setPage] = useState(1)
+  const [rows, setRows] = useState<RemoteContract[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(qInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [qInput])
+
+  useEffect(() => {
+    setPage(1)
+  }, [q, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+
+  useEffect(() => {
+    if (!remote) return
+    let cancelled = false
+    setLoading(true)
+    fetchRemoteContracts({
+      q: q || undefined,
+      contractType: contractType !== "todos" ? contractType : undefined,
+      procedure: procedure || undefined,
+      minPrice: minPrice || undefined,
+      maxPrice: maxPrice || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      sort: sort as "published-desc" | "price-desc" | "price-asc" | "signed-desc",
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+    })
+      .then((result) => {
+        if (cancelled) return
+        setRows(result.data)
+        setTotal(result.total)
+        setError("")
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return
+        setRows([])
+        setTotal(0)
+        setError(caught instanceof Error ? caught.message : "Não foi possível carregar os contratos.")
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [remote, q, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+
+  if (!remote) {
+    return (
+      <EmptyState
+        title="É necessária a API"
+        description="Defina NEXT_PUBLIC_API_URL para consultar os contratos importados de dados.gov.pt."
+      />
+    )
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      <PageHeader
+        eyebrow="Contratos"
+        title="Contratos adjudicados"
+        description="Contratos públicos importados do ficheiro anual de dados.gov.pt. A pesquisa corre na API."
+      />
+      <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={qInput}
+            onChange={(event) => setQInput(event.target.value)}
+            placeholder="Objeto, adjudicante, adjudicatário, NIF ou CPV"
+            className="h-9 pl-8"
+            aria-label="Pesquisar contratos"
+          />
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <FieldSelect
+            label="Tipo de contrato"
+            value={contractType}
+            onChange={setContractType}
+            options={[
+              { value: "todos", label: "Todos os tipos" },
+              ...Object.entries(CONTRACT_LABELS).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Procedimento</Label>
+            <Input value={procedure} onChange={(event) => setProcedure(event.target.value)} placeholder="Ex. Ajuste Direto" className="h-8" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Preço mínimo (€)</Label>
+            <Input value={minPrice} onChange={(event) => setMinPrice(event.target.value.replace(/[^\d]/g, ""))} className="h-8" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Preço máximo (€)</Label>
+            <Input value={maxPrice} onChange={(event) => setMaxPrice(event.target.value.replace(/[^\d]/g, ""))} className="h-8" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Publicação desde</Label>
+            <Input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="h-8" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Publicação até</Label>
+            <Input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="h-8" />
+          </div>
+          <FieldSelect
+            label="Ordenar"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: "published-desc", label: "Publicação mais recente" },
+              { value: "price-desc", label: "Maior preço" },
+              { value: "price-asc", label: "Menor preço" },
+              { value: "signed-desc", label: "Celebração mais recente" },
+            ]}
+          />
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          {loading ? "A carregar…" : `${numberFormat.format(rows.length)} de ${numberFormat.format(total)}`}
+        </p>
+      </section>
+      {error ? (
+        <EmptyState title="Não foi possível listar os contratos" description={error} />
+      ) : rows.length === 0 && !loading ? (
+        <EmptyState title="Nenhum contrato com estes filtros" description="Alargue as datas ou o texto da pesquisa." />
+      ) : (
+        <div className="flex flex-col gap-3">
+          {rows.map((contract) => (
+            <Link key={contract.id} href={contractPath(contract.id)} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+              <span className="block font-medium">{contract.object || contract.externalId}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                {contract.authorityName || "Adjudicante"} · {contract.winnerNames || "Adjudicatário"}
+              </span>
+              <span className="mt-2 block text-sm">
+                {contract.price ? formatEUR(Number(contract.price)) : "Sem preço"}
+                {contract.publicationDate ? ` · ${formatDateShort(String(contract.publicationDate).slice(0, 10))}` : ""}
+              </span>
+            </Link>
+          ))}
+          <div className="flex items-center justify-between text-sm">
+            <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>
+              Anterior
+            </Button>
+            <span className="text-muted-foreground">Página {page} de {pageCount}</span>
+            <Button variant="outline" size="sm" disabled={page >= pageCount || loading} onClick={() => setPage((current) => current + 1)}>
+              Seguinte
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

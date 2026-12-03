@@ -136,6 +136,8 @@ jobs:
             sleep 1
           done
           bash scripts/smoke-api.sh
+      - name: Smoke a limited contracts import
+        run: CONTRACTS_IMPORT_LIMIT=25 node ingestion/dist/cli.js contracts --full --year 2026
       - name: First BASE sync of the 2026 anúncios file
         run: node ingestion/dist/cli.js sync --full --year 2026
       - name: Second sync is incremental

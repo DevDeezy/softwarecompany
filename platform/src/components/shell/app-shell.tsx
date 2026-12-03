@@ -7,6 +7,7 @@ import {
   Bell,
   Check,
   FilePenLine,
+  FileSignature,
   Landmark,
   LayoutDashboard,
   Lock,
@@ -39,6 +40,7 @@ import type { PlanId } from "@/lib/types"
 const NAV = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard, minPlan: "core" },
   { href: "/concursos", label: "Concursos", icon: Landmark, minPlan: "core" },
+  { href: "/contratos", label: "Contratos", icon: FileSignature, minPlan: "core" },
   { href: "/alertas", label: "Alertas", icon: Bell, minPlan: "core" },
   { href: "/cofre", label: "Cofre", icon: ShieldCheck, minPlan: "core" },
   { href: "/propostas", label: "Propostas", icon: FilePenLine, minPlan: "plus" },
@@ -54,6 +56,8 @@ function titleFor(pathname: string) {
   if (pathname.startsWith("/propostas/nova")) return "Nova proposta"
   if (pathname.startsWith("/propostas/")) return "Proposta"
   if (pathname.startsWith("/propostas")) return "Propostas"
+  if (pathname.startsWith("/contratos/")) return "Contrato"
+  if (pathname.startsWith("/contratos")) return "Contratos"
   if (pathname.startsWith("/concursos/")) return "Concurso"
   if (pathname.startsWith("/concursos")) return "Concursos"
   if (pathname.startsWith("/alertas")) return "Alertas"

@@ -18,6 +18,7 @@ export function formatEUR(value: number) {
 }
 
 export function formatDate(iso: string) {
+  if (!iso) return "—"
   return new Intl.DateTimeFormat("pt-PT", {
     day: "numeric",
     month: "long",

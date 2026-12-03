@@ -85,6 +85,42 @@ Run it again without `--full` to confirm incremental behaviour (`0` new, the pre
 docker compose run --no-deps --rm ingestion reprocess
 ```
 
+### Contracts (contratos)
+
+The anúncios worker is unchanged. Contracts live in their own table and are not pulled by the 6-hour anúncios cron. On a machine that already runs the stack:
+
+```bash
+docker compose run --no-deps --rm ingestion contracts --full --year 2026
+```
+
+That downloads `contratos2026.zip` from dados.gov.pt (about 70 MB; the JSON inside is about 655 MB) and upserts every contract. Run it again to confirm the second pass reports `newCount: 0`.
+
+The incremental command tries the JSON search the base.gov.pt contracts page posts to (`POST /Base4/pt/resultados/` with `type=search_contratos`). If that response is empty or not JSON, the run says so and refreshes the yearly file instead:
+
+```bash
+docker compose run --no-deps --rm ingestion contracts
+```
+
+Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time (and at logon if that run was missed):
+
+```powershell
+.\scripts\register-contracts-task.ps1
+```
+
+The task runs `scripts\contracts-sync.ps1`, which appends to `logs\contracts-sync.log` and skips when Docker or the Postgres container is not running. Remove it with:
+
+```powershell
+.\scripts\register-contracts-task.ps1 -Unregister
+```
+
+Linux or macOS cron, from the repository root:
+
+```
+0 6 * * * cd /path/to/softwarecompany && ./scripts/contracts-sync.sh
+```
+
+`logs/` is gitignored.
+
 ### Connect with psql
 
 ```bash

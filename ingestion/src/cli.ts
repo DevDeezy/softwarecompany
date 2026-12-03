@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import { pool } from "./store.js";
+import { syncContracts } from "./contracts-sync.js";
 import { reprocess, syncYear } from "./sync.js";
 
 function arg(name: string) {
@@ -84,8 +85,10 @@ try {
     await syncYear({ year: yearFromArgs(), full: process.argv.includes("--full") });
   } else if (command === "reprocess") {
     await reprocess();
+  } else if (command === "contracts") {
+    await syncContracts({ year: yearFromArgs(), full: process.argv.includes("--full") });
   } else {
-    console.error("Comandos: daemon | sync [--full] [--year YYYY] | reprocess");
+    console.error("Comandos: daemon | sync [--full] [--year YYYY] | contracts [--full] [--year YYYY] | reprocess");
     process.exitCode = 2;
   }
 } catch (error) {

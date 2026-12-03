@@ -5,3 +5,7 @@ export function tenderPath(id: string) {
 export function proposalPath(id: string) {
   return `/propostas/ver/?id=${encodeURIComponent(id)}`
 }
+
+export function contractPath(id: string) {
+  return `/contratos/ver/?id=${encodeURIComponent(id)}`
+}
