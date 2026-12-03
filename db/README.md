@@ -74,13 +74,15 @@ Named tunnel: in the Cloudflare Zero Trust dashboard create a tunnel, set the pu
 The daemon does not download the yearly file until the cron fires or you enqueue a job. Run it once yourself (about 66 MB for 2026, a few minutes):
 
 ```bash
-docker compose run --rm ingestion sync --full --year 2026
+docker compose run --no-deps --rm ingestion sync --full --year 2026
 ```
 
-PowerShell is the same command. Run it again without `--full` to confirm incremental behaviour (`0` new, the previous rows unchanged). Re-map stored snapshots without downloading:
+PowerShell is the same command. `--no-deps` leaves the Postgres container that `start.sh` already created alone. Without it, Compose recreates Postgres from `docker-compose.yml` only and drops the `127.0.0.1:5432` binding until the next `./scripts/start.sh`. The named volume keeps the data either way.
+
+Run it again without `--full` to confirm incremental behaviour (`0` new, the previous rows unchanged). Re-map stored snapshots without downloading:
 
 ```bash
-docker compose run --rm ingestion reprocess
+docker compose run --no-deps --rm ingestion reprocess
 ```
 
 ### Connect with psql
