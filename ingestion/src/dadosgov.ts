@@ -3,8 +3,13 @@ import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { parser } from "stream-json";
-import { streamArray } from "stream-json/streamers/StreamArray.js";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { parser } = require("stream-json") as { parser: () => NodeJS.ReadWriteStream };
+const StreamArray = require("stream-json/streamers/StreamArray.js") as {
+  streamArray: () => NodeJS.ReadWriteStream;
+};
 import { fetchWithRetry } from "./http.js";
 import type { RawAnuncio } from "./mapper.js";
 
@@ -76,7 +81,7 @@ export async function cachedFile(year: number) {
 }
 
 export async function* iterateAnuncios(source: NodeJS.ReadableStream | Readable): AsyncGenerator<RawAnuncio> {
-  const stream = parser().pipe(streamArray());
+  const stream = parser().pipe(StreamArray.streamArray());
   const readable = source instanceof Readable ? source : Readable.from(source);
   readable.pipe(stream);
   for await (const chunk of stream) {

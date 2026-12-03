@@ -1,8 +1,13 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { parser } from "stream-json";
-import { streamArray } from "stream-json/streamers/StreamArray.js";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { parser } = require("stream-json") as { parser: () => NodeJS.ReadWriteStream };
+const StreamArray = require("stream-json/streamers/StreamArray.js") as {
+  streamArray: () => NodeJS.ReadWriteStream;
+};
 import { resolveAnunciosResource } from "./dadosgov.js";
 import { fetchWithRetry } from "./http.js";
 import type { RawAnuncio } from "./mapper.js";
@@ -42,7 +47,7 @@ async function saveBody(response: Response, year: number) {
 
 async function* readFile(filePath: string): AsyncGenerator<RawAnuncio> {
   const source = createReadStream(filePath);
-  const rows = source.pipe(parser()).pipe(streamArray());
+  const rows = source.pipe(parser()).pipe(StreamArray.streamArray());
   for await (const chunk of rows) {
     const value = (chunk as { value?: RawAnuncio }).value;
     if (value) yield value;
