@@ -1,0 +1,7 @@
+.git
+**/.env
+**/node_modules
+**/dist
+platform/.next
+platform/out
+platform/node_modules
