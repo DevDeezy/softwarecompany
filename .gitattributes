@@ -1,0 +1,13 @@
+# Linux containers run these files directly. core.autocrlf on Windows must
+# not check them out with CRLF (`set: pipefail\r: invalid option`).
+*.sh            text eol=lf
+*.bash          text eol=lf
+*.sql           text eol=lf
+Dockerfile      text eol=lf
+Dockerfile*     text eol=lf
+*.dockerfile    text eol=lf
+entrypoint.sh   text eol=lf
+docker-compose.yml text eol=lf
+docker-compose*.yml text eol=lf
+.env.example    text eol=lf
+*.env.example   text eol=lf

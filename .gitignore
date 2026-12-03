@@ -1,0 +1,8 @@
+.env
+db/.env
+api/node_modules
+api/dist
+ingestion/node_modules
+ingestion/dist
+shared/node_modules
+shared/dist

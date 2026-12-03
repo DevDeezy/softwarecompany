@@ -6,7 +6,8 @@ import { Mark } from "@/components/mark"
 import { ShellFallback } from "@/components/shell/fallback"
 import { Button } from "@/components/ui/button"
 import { useWorkspace } from "@/lib/workspace"
-import { COMPANY } from "@/mock/company"
+import { COMPANY, USERS } from "@/mock/company"
+import { fetchRemoteUsers, isRemoteEnabled, selectProfile, storeToken } from "@/lib/remote-api"
 import { ROLE_LABELS } from "@/mock/taxonomy"
 import { cn } from "@/lib/utils"
 
@@ -14,6 +15,21 @@ export function LoginScreen() {
   const { ready, user, personas, login } = useWorkspace()
   const router = useRouter()
   const [selected, setSelected] = useState(personas[0]?.id ?? "ines")
+  const [remoteIds, setRemoteIds] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!isRemoteEnabled()) return
+    fetchRemoteUsers()
+      .then((rows) => {
+        const map: Record<string, string> = {}
+        for (const row of rows) {
+          const mock = USERS.find((user) => user.email === row.email)
+          if (mock) map[mock.id] = row.id
+        }
+        setRemoteIds(map)
+      })
+      .catch(() => setRemoteIds({}))
+  }, [])
 
   useEffect(() => {
     if (ready && user) router.replace("/painel")
@@ -133,8 +149,16 @@ export function LoginScreen() {
             disabled={!persona}
             onClick={() => {
               if (!persona) return
-              login(persona.id)
-              router.push("/painel")
+              const remoteId = remoteIds[persona.id]
+              const enter = async () => {
+                if (remoteId) {
+                  const session = await selectProfile(remoteId)
+                  storeToken(session.token)
+                }
+                login(persona.id)
+                router.push("/painel")
+              }
+              void enter()
             }}
           >
             Entrar como {persona?.name ?? "utilizador"}

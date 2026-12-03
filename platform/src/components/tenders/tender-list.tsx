@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Search } from "lucide-react"
 import { EmptyState, PageHeader, StatusPill } from "@/components/common"
 import { FieldSelect } from "@/components/field-select"
@@ -35,10 +35,36 @@ import {
   SUBCATEGORIES,
 } from "@/mock/taxonomy"
 import { tenders } from "@/mock/tenders"
+import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
+import type { Tender } from "@/lib/types"
 
 export function TenderList() {
   const [filters, setFilters] = useState<TenderFilters>(DEFAULT_FILTERS)
-  const results = useMemo(() => filterTenders(filters), [filters])
+  const remote = isRemoteEnabled()
+  const [remoteResults, setRemoteResults] = useState<Tender[] | null>(null)
+  const localResults = useMemo(() => filterTenders(filters), [filters])
+
+  useEffect(() => {
+    if (!remote) return
+    let cancelled = false
+    fetchRemoteTenders({
+      q: filters.q || undefined,
+      region: filters.distrito !== "todos" ? filters.distrito : undefined,
+      alvaraCategory: filters.categoryId !== "todas" ? filters.categoryId : undefined,
+      deadlineTo: filters.deadlineUntil || undefined,
+    })
+      .then((rows) => {
+        if (!cancelled) setRemoteResults(rows)
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteResults([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [remote, filters.q, filters.distrito, filters.categoryId, filters.deadlineUntil])
+
+  const results = remote && remoteResults ? remoteResults : localResults
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
