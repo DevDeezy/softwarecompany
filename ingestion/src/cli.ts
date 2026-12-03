@@ -13,8 +13,8 @@ function arg(name: string) {
 function daysFromArgs() {
   const value = arg("--days");
   const days = value ? Number(value) : 7;
-  if (!Number.isInteger(days) || days < 1 || days > 60) {
-    throw new Error(`Intervalo inválido: ${value ?? days}`);
+  if (!Number.isInteger(days) || days < 1 || days > 7) {
+    throw new Error(`Intervalo inválido: ${value ?? days}. O catch-up do portal cobre no máximo 7 dias.`);
   }
   return days;
 }

@@ -5,7 +5,6 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createRequire } from "node:module";
 import { contentHash } from "./canonical.js";
-import { pullPortalWindow } from "./base-contratos.js";
 import { mapContract, type RawContract } from "./contracts-map.js";
 import { fetchWithRetry } from "./http.js";
 import { finishRun, getCursor, pool, saveCursor, startRun, type RunCounts } from "./store.js";
@@ -218,27 +217,8 @@ export async function syncContracts(options: { year: number; full: boolean }) {
   const runId = await startRun("contracts");
   const counts: RunCounts = { fetched: 0, newCount: 0, updatedCount: 0, unchangedCount: 0, failedCount: 0 };
   const cursor = await getCursor("contratos-dados-gov");
-  let portal: { ok: boolean; detail: string; pagesFetched: number } = {
-    ok: false,
-    detail: "not requested",
-    pagesFetched: 0,
-  };
+  const portal = { detail: "separate portal catch-up" };
   try {
-    if (!options.full) {
-      const since = cursor.lastPublication
-        ? shiftDate(String(cursor.lastPublication), -3)
-        : isoDaysAgo(7);
-      const today = isoDaysAgo(0);
-      const pulled = await pullPortalWindow(since, today, Number(cursor.portalPage ?? 0) || 0);
-      portal = { ok: pulled.ok, detail: pulled.detail, pagesFetched: pulled.pagesFetched };
-      console.log(JSON.stringify({ event: "contracts-portal", ...portal, since, today }));
-      if (!pulled.ok) {
-        console.log(JSON.stringify({
-          event: "contracts-portal-fallback",
-          detail: "base.gov.pt search is unusable; refreshing the dados.gov.pt yearly file",
-        }));
-      }
-    }
     const url = await resolveZip(options.year);
     const downloaded = await downloadZip(url, options.year, options.full, cursor.lastModified);
     if (downloaded.notModified) {
@@ -280,10 +260,4 @@ export async function syncContracts(options: { year: number; full: boolean }) {
     await finishRun(runId, "failed", counts, { portal }, message);
     throw error;
   }
-}
-
-function shiftDate(iso: string, days: number) {
-  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }

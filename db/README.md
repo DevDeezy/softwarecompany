@@ -101,14 +101,14 @@ The incremental command refreshes the yearly file when dados.gov.pt has a newer 
 docker compose run --no-deps --rm ingestion contracts
 ```
 
-Catch up the days after the file from the BASE website itself (the search page's `POST /Base4/pt/resultados/`). The same flag fills announcements into `tenders`:
+Catch up only the missing publication days from the BASE search page (`POST /Base4/pt/resultados/`). The window starts the day after `max(publication_date)` already stored for that table and ends today, and one run never asks for more than 7 days. Requests are sequential, with 3–5 seconds between them. A null body, 403, 404, 429, or a block page is retried once after 30 seconds; if it happens again the run stops and logs `BASE refused, stopping until next run`. The client identifies itself as `Portico/1.0 (+https://www.diogomendes.me)`. `--days` is only that cap (1–7, default 7). The same flag fills announcements into `tenders`. The yearly file import does not call BASE.
 
 ```bash
 docker compose run --no-deps --rm ingestion contracts --portal --days 7
 docker compose run --no-deps --rm ingestion sync --portal --days 7
 ```
 
-`scripts/contracts-sync.sh` and `scripts/contracts-sync.ps1` run the file refresh, then both portal catch-ups. Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time. It does not need an administrator account. If the PC was off at 06:00, StartWhenAvailable runs the task when it is next available:
+`scripts/contracts-sync.sh` and `scripts/contracts-sync.ps1` run the file refresh, then the contract gap, then the announcement gap. They run once a day from the scheduled task. If the contract gap stops, the announcement gap does not start. Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time. It does not need an administrator account. If the PC was off at 06:00, StartWhenAvailable runs the task when it is next available:
 
 ```powershell
 .\scripts\register-contracts-task.ps1

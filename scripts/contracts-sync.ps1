@@ -29,7 +29,12 @@ $fail = 0
 docker compose run --no-deps --rm ingestion contracts *>> $log
 if ($LASTEXITCODE -ne 0) { $fail = 1 }
 docker compose run --no-deps --rm ingestion contracts --portal --days 7 *>> $log
-if ($LASTEXITCODE -ne 0) { $fail = 1 }
+if ($LASTEXITCODE -ne 0) {
+  $fail = 1
+  Write-Log "portal contracts stopped; not starting the announcement catch-up"
+  Write-Log "exit $fail"
+  exit $fail
+}
 docker compose run --no-deps --rm ingestion sync --portal --days 7 *>> $log
 if ($LASTEXITCODE -ne 0) { $fail = 1 }
 Write-Log "exit $fail"
