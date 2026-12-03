@@ -6,7 +6,6 @@ import {
   VAULT_DOCUMENTS,
 } from "@/mock/documents"
 import { getCategory, getSubcategory, REFERENCE_DATE } from "@/mock/taxonomy"
-import { getTender, tenders } from "@/mock/tenders"
 import type {
   AlertRule,
   DocTone,
@@ -54,6 +53,7 @@ export function tenderStatus(
   tender: Tender,
   today = REFERENCE_DATE,
 ): TenderStatus {
+  if (!tender.deadline) return "aberto"
   if (tender.deadline < today) return "encerrado"
   if (daysUntil(tender.deadline, today) <= 7) return "a-encerrar"
   return "aberto"
@@ -93,7 +93,7 @@ export function coverageFor(tender: Tender) {
   }
 }
 
-export function filterTenders(filters: TenderFilters, source: Tender[] = tenders) {
+export function filterTenders(filters: TenderFilters, source: Tender[] = []) {
   const query = filters.q.trim().toLowerCase()
   const minValue = filters.minValue ? Number(filters.minValue) : null
   const maxValue = filters.maxValue ? Number(filters.maxValue) : null
@@ -173,8 +173,8 @@ export function ruleMatches(rule: AlertRule, tender: Tender) {
   return true
 }
 
-export function matchesForRule(rule: AlertRule) {
-  return tenders.filter((tender) => ruleMatches(rule, tender))
+export function matchesForRule(rule: AlertRule, source: Tender[] = []) {
+  return source.filter((tender) => ruleMatches(rule, tender))
 }
 
 export function documentTone(
@@ -213,8 +213,8 @@ export function reminderBucket(days: number, prefs: ReminderPrefs) {
   return null
 }
 
-export function deadlineReminders(prefs: ReminderPrefs) {
-  return tenders
+export function deadlineReminders(prefs: ReminderPrefs, source: Tender[] = []) {
+  return source
     .map((tender) => ({
       tender,
       days: daysUntil(tender.deadline),
@@ -224,14 +224,14 @@ export function deadlineReminders(prefs: ReminderPrefs) {
     .sort((a, b) => a.days - b.days)
 }
 
-export function openCoveredTenders() {
-  return tenders.filter(
+export function openCoveredTenders(source: Tender[] = []) {
+  return source.filter(
     (tender) => tenderStatus(tender) !== "encerrado" && coverageFor(tender).ok,
   )
 }
 
-export function upcomingDeadlines(withinDays = 14) {
-  return tenders
+export function upcomingDeadlines(withinDays = 14, source: Tender[] = []) {
+  return source
     .filter((tender) => {
       const days = daysUntil(tender.deadline)
       return days >= 0 && days <= withinDays
@@ -270,4 +270,4 @@ export function sharePath() {
   return `/partilha/dossie-tejo-norte-2026`
 }
 
-export { getTender, tenders, SUBCONTRACTORS, VAULT_DOCUMENTS, INBOX }
+export { SUBCONTRACTORS, VAULT_DOCUMENTS, INBOX }

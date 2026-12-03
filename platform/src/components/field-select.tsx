@@ -14,11 +14,15 @@ export function FieldSelect({
   value,
   onChange,
   options,
+  disabled = false,
+  hint,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
   options: { value: string; label: string }[]
+  disabled?: boolean
+  hint?: string
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -26,6 +30,7 @@ export function FieldSelect({
       <Select
         value={value}
         items={options}
+        disabled={disabled}
         onValueChange={(next) => {
           if (typeof next === "string") onChange(next)
         }}
@@ -41,6 +46,7 @@ export function FieldSelect({
           ))}
         </SelectContent>
       </Select>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   )
 }

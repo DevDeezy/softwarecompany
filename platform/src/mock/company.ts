@@ -81,7 +81,7 @@ export const ACTIVITY: ActivityItem[] = [
     id: "act-1",
     at: "2026-12-01T09:40:00+00:00",
     actor: "Rita Almeida",
-    text: "guardou a versão 3 da proposta da Escola Básica de Celas.",
+    text: "guardou uma versão de proposta.",
   },
   {
     id: "act-2",
@@ -93,7 +93,7 @@ export const ACTIVITY: ActivityItem[] = [
     id: "act-3",
     at: "2026-11-30T17:05:00+00:00",
     actor: "Helena Duarte",
-    text: "reviu as penalidades do concurso da EN 109.",
+    text: "reviu as penalidades de um procedimento.",
   },
   {
     id: "act-4",

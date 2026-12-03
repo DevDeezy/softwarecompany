@@ -50,6 +50,9 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-portico}:${POSTGRES_PASSWORD:-portico}@postgres:5432/${POSTGRES_DB:-portico}
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-a-long-random-string}
       JWT_TTL: ${JWT_TTL:-8h}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PORT: "8080"
     networks: [portico]
     restart: unless-stopped

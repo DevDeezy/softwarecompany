@@ -27,6 +27,7 @@ export function formatDate(iso: string) {
 }
 
 export function formatDateShort(iso: string) {
+  if (!iso) return "Sem prazo"
   return new Intl.DateTimeFormat("pt-PT", {
     day: "numeric",
     month: "short",

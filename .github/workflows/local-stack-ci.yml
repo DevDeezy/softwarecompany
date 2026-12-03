@@ -117,7 +117,9 @@ jobs:
           POSTGRES_DB: portico
           PGHOST: 127.0.0.1
         run: |
-          PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -f db/migrations/0001_init.sql
+          for file in db/migrations/*.sql; do
+            PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -f "$file"
+          done
           PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -f db/seed.sql
       - name: Build API and ingestion
         run: |

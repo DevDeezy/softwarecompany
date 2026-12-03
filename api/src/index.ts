@@ -3,13 +3,16 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
+import { AccountError, ensureBootstrapAdmin, registerAccount, registrationEnabled } from "./accounts.js";
 import {
   canReadProposals,
   canWriteProposals,
   requireUser,
   signSession,
 } from "./auth.js";
-import { findUserById, listUsers, pool, type AuthUser } from "./db.js";
+import { findUserForLogin, listUsers, pool, touchLogin, type AuthUser } from "./db.js";
+import { verifyPassword } from "./passwords.js";
+import { searchTenders } from "./tender-query.js";
 
 const app = Fastify({ logger: true });
 
@@ -43,111 +46,139 @@ app.get("/api/v1/health", async () => {
   return { ok: true, service: "portico-api" };
 });
 
-app.get("/api/v1/users", async () => {
-  const users = await listUsers();
-  return { data: users.map(userJson) };
+const authLimit = { config: { rateLimit: { max: 8, timeWindow: "1 minute" } } };
+
+const credentials = z.object({
+  email: z.string().trim().email().max(200),
+  password: z.string().min(10).max(200),
 });
 
-const selectProfileBody = z.object({ userId: z.string().uuid() });
+const registerBody = credentials.extend({
+  name: z.string().trim().min(2).max(120),
+  companyName: z.string().trim().min(2).max(160),
+});
 
-app.post("/api/v1/auth/select-profile", async (request, reply) => {
-  const parsed = selectProfileBody.safeParse(request.body);
+function sessionSecret() {
+  const secret = process.env.JWT_SECRET?.trim() ?? "";
+  if (!secret) throw new AccountError(500, "config", "JWT_SECRET em falta.");
+  return secret;
+}
+
+app.post("/api/v1/auth/register", authLimit, async (request, reply) => {
+  const parsed = registerBody.safeParse(request.body);
   if (!parsed.success) {
-    return reply.code(400).send({ error: "invalid", message: "userId inválido." });
+    return reply.code(400).send({ error: "invalid", message: "Dados de registo inválidos." });
   }
-  const user = await findUserById(parsed.data.userId);
-  if (!user) {
-    return reply.code(404).send({ error: "not_found", message: "Perfil desconhecido." });
+  try {
+    const user = await registerAccount(parsed.data);
+    const ttl = process.env.JWT_TTL || "8h";
+    const token = await signSession(user, sessionSecret(), ttl);
+    return reply.code(201).send({ token, expiresIn: ttl, user: userJson(user) });
+  } catch (error) {
+    if (error instanceof AccountError) {
+      return reply.code(error.status).send({ error: error.code, message: error.message });
+    }
+    throw error;
   }
+});
+
+app.post("/api/v1/auth/login", authLimit, async (request, reply) => {
+  const parsed = credentials.safeParse(request.body);
+  if (!parsed.success) {
+    return reply.code(401).send({ error: "unauthorized", message: "Credenciais inválidas." });
+  }
+  const found = await findUserForLogin(parsed.data.email);
+  const matches = found ? await verifyPassword(parsed.data.password, found.passwordHash) : false;
+  if (!found || !matches) {
+    return reply.code(401).send({ error: "unauthorized", message: "Credenciais inválidas." });
+  }
+  await touchLogin(found.id);
   const ttl = process.env.JWT_TTL || "8h";
-  const token = await signSession(user, process.env.JWT_SECRET || "", ttl);
-  return { token, expiresIn: ttl, user: userJson(user) };
+  const token = await signSession(found, sessionSecret(), ttl);
+  return { token, expiresIn: ttl, user: userJson(found) };
+});
+
+app.get("/api/v1/auth/me", { preHandler: requireUser }, async (request) => {
+  return { user: userJson(request.authUser!) };
+});
+
+app.post("/api/v1/auth/logout", async () => {
+  return { ok: true };
+});
+
+app.get("/api/v1/users", { preHandler: requireUser }, async (request, reply) => {
+  const user = request.authUser!;
+  if (user.role !== "admin") {
+    return reply.code(403).send({ error: "forbidden", message: "Apenas um administrador pode listar contas." });
+  }
+  const users = await listUsers(user.companyId);
+  return { data: users.map(userJson) };
 });
 
 app.get("/api/v1/me", { preHandler: requireUser }, async (request) => {
   return { user: userJson(request.authUser!) };
 });
 
+const optionalText = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().max(200).optional(),
+);
+const optionalDate = z.preprocess(
+  (value) => (value === "" || value === undefined || value === null ? undefined : value),
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+);
+const optionalNumber = z.preprocess(
+  (value) => (value === "" || value === undefined || value === null ? undefined : value),
+  z.coerce.number().min(0).max(1_000_000_000_000).optional(),
+);
+
 const tenderQuery = z.object({
-  q: z.string().trim().optional(),
-  region: z.string().trim().optional(),
-  cpv: z.string().trim().optional(),
-  alvaraCategory: z.string().trim().optional(),
-  deadlineFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  deadlineTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  q: optionalText,
+  region: optionalText,
+  cpv: optionalText,
+  alvaraCategory: optionalText,
+  deadlineFrom: optionalDate,
+  deadlineTo: optionalDate,
+  contractType: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum(["empreitada", "concessao", "acordo-quadro", "servicos"]).optional(),
+  ),
+  procedure: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum([
+      "concurso-publico",
+      "concurso-limitado",
+      "consulta-previa",
+      "ajuste-direto",
+      "negociacao",
+    ]).optional(),
+  ),
+  minValue: optionalNumber,
+  maxValue: optionalNumber,
+  status: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum(["open", "closed", "all"]).default("open"),
+  ),
+  sort: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum([
+      "deadline-asc",
+      "deadline-desc",
+      "published-desc",
+      "value-desc",
+      "value-asc",
+    ]).default("deadline-asc"),
+  ),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
-
-function likeTerm(value: string) {
-  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-}
 
 app.get("/api/v1/tenders", { preHandler: requireUser }, async (request, reply) => {
   const parsed = tenderQuery.safeParse(request.query);
   if (!parsed.success) {
     return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
   }
-  const { q, region, cpv, alvaraCategory, deadlineFrom, deadlineTo, limit, offset } = parsed.data;
-  const where = [
-    `($1::text IS NULL OR t.title ILIKE $1 ESCAPE '\\' OR t.object ILIKE $1 ESCAPE '\\' OR t.contracting_authority_name ILIKE $1 ESCAPE '\\')`,
-    `($2::text IS NULL OR t.district = $2)`,
-    `($3::text IS NULL OR EXISTS (SELECT 1 FROM unnest(t.cpv_codes) code WHERE code = $3 OR code LIKE $3 || '%'))`,
-    `($4::text IS NULL OR EXISTS (
-        SELECT 1 FROM tender_alvara_requirements ar
-        JOIN alvara_subcategories s ON s.id = ar.subcategory_id
-        WHERE ar.tender_id = t.id AND (s.category_id = $4 OR ar.subcategory_id = $4)
-      ))`,
-    `($5::date IS NULL OR t.deadline >= $5)`,
-    `($6::date IS NULL OR t.deadline <= $6)`,
-  ];
-  const params = [
-    q ? likeTerm(q) : null,
-    region && region !== "todos" ? region : null,
-    cpv || null,
-    alvaraCategory || null,
-    deadlineFrom ?? null,
-    deadlineTo ?? null,
-  ];
-  const whereSql = where.join(" AND ");
-  const total = await pool.query<{ count: string }>(
-    `SELECT count(*)::text AS count FROM tenders t WHERE ${whereSql}`,
-    params,
-  );
-  const rows = await pool.query(
-    `SELECT t.id, t.slug, t.source, t.external_id AS "externalId", t.title, t.object,
-            t.contracting_authority_name AS "authorityName",
-            t.contracting_authority_nif AS "authorityNif",
-            t.procedure_type AS "procedureType",
-            t.procedure_label AS "procedureLabel",
-            t.contract_types AS "contractTypes",
-            t.cpv_codes AS "cpvCodes",
-            t.cpv_labels AS "cpvLabels",
-            t.district, t.municipality,
-            t.estimated_value AS "estimatedValue",
-            t.price_label AS "priceLabel",
-            t.publication_date AS "publicationDate",
-            t.deadline, t.deadline_time AS "deadlineTime",
-            t.construction_relevant AS "constructionRelevant",
-            t.source_url AS "sourceUrl",
-            t.announcement_number AS "announcementNumber",
-            COALESCE(
-              json_agg(json_build_object(
-                'subcategoryId', ar.subcategory_id,
-                'classe', ar.classe,
-                'inferred', ar.inferred
-              )) FILTER (WHERE ar.tender_id IS NOT NULL),
-              '[]'
-            ) AS alvara
-       FROM tenders t
-       LEFT JOIN tender_alvara_requirements ar ON ar.tender_id = t.id
-      WHERE ${whereSql}
-      GROUP BY t.id
-      ORDER BY t.deadline NULLS LAST, t.publication_date DESC
-      LIMIT $7 OFFSET $8`,
-    [...params, limit, offset],
-  );
-  return { data: rows.rows, total: Number(total.rows[0]?.count ?? 0), limit, offset };
+  return searchTenders(parsed.data);
 });
 
 app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, reply) => {
@@ -404,6 +435,8 @@ app.get("/api/v1/admin/sync/status", { preHandler: requireUser }, async (request
 });
 
 const port = Number(process.env.PORT || 8080);
+await ensureBootstrapAdmin();
+app.log.info({ registrationEnabled: registrationEnabled() }, "auth");
 await app.listen({ port, host: "0.0.0.0" });
 
 export type { FastifyRequest };

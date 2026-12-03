@@ -1,0 +1,139 @@
+import { pool } from "./db.js";
+
+export type TenderFilters = {
+  q?: string;
+  region?: string;
+  cpv?: string;
+  alvaraCategory?: string;
+  deadlineFrom?: string;
+  deadlineTo?: string;
+  contractType?: string;
+  procedure?: string;
+  minValue?: number;
+  maxValue?: number;
+  status: "open" | "closed" | "all";
+  sort:
+    | "deadline-asc"
+    | "deadline-desc"
+    | "published-desc"
+    | "value-desc"
+    | "value-asc";
+  limit: number;
+  offset: number;
+};
+
+const ORDER_BY: Record<TenderFilters["sort"], string> = {
+  "deadline-asc": "t.deadline ASC NULLS LAST, t.publication_date DESC",
+  "deadline-desc": "t.deadline DESC NULLS LAST, t.publication_date DESC",
+  "published-desc": "t.publication_date DESC NULLS LAST, t.deadline ASC",
+  "value-desc": "t.estimated_value DESC NULLS LAST, t.deadline ASC",
+  "value-asc": "t.estimated_value ASC NULLS LAST, t.deadline ASC",
+};
+
+function likeContains(value: string) {
+  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+function likePrefix(value: string) {
+  return `${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+export async function searchTenders(filters: TenderFilters) {
+  const where = [
+    `($1::text IS NULL OR t.title ILIKE $1 ESCAPE '\\' OR t.object ILIKE $1 ESCAPE '\\'
+      OR t.contracting_authority_name ILIKE $1 ESCAPE '\\'
+      OR t.announcement_number ILIKE $1 ESCAPE '\\'
+      OR t.contracting_authority_nif ILIKE $1 ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1 FROM unnest(t.cpv_codes) code
+        WHERE code ILIKE $2 ESCAPE '\\'
+      ))`,
+    `($3::text IS NULL OR t.district = $3)`,
+    `($4::text IS NULL OR EXISTS (
+        SELECT 1 FROM unnest(t.cpv_codes) code
+        WHERE code = $4 OR code ILIKE $5 ESCAPE '\\'
+      ))`,
+    `($6::text IS NULL OR EXISTS (
+        SELECT 1 FROM tender_alvara_requirements ar
+        JOIN alvara_subcategories s ON s.id = ar.subcategory_id
+        WHERE ar.tender_id = t.id AND (s.category_id = $6 OR ar.subcategory_id = $6)
+      ))`,
+    `($7::date IS NULL OR t.deadline >= $7)`,
+    `($8::date IS NULL OR t.deadline <= $8)`,
+    `($9::text IS NULL OR $9 = ANY (t.contract_types))`,
+    `($10::text IS NULL OR t.procedure_type = $10)`,
+    `($11::numeric IS NULL OR t.estimated_value >= $11)`,
+    `($12::numeric IS NULL OR t.estimated_value <= $12)`,
+    `($13::text = 'all'
+      OR ($13 = 'open' AND (t.deadline IS NULL OR t.deadline >= CURRENT_DATE))
+      OR ($13 = 'closed' AND t.deadline IS NOT NULL AND t.deadline < CURRENT_DATE))`,
+  ];
+  const params = [
+    filters.q ? likeContains(filters.q) : null,
+    filters.q ? likePrefix(filters.q) : null,
+    filters.region && filters.region !== "todos" ? filters.region : null,
+    filters.cpv || null,
+    filters.cpv ? likePrefix(filters.cpv) : null,
+    filters.alvaraCategory || null,
+    filters.deadlineFrom ?? null,
+    filters.deadlineTo ?? null,
+    filters.contractType ?? null,
+    filters.procedure ?? null,
+    filters.minValue ?? null,
+    filters.maxValue ?? null,
+    filters.status,
+  ];
+  const whereSql = where.join(" AND ");
+  const [total, rows, districts] = await Promise.all([
+    pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM tenders t WHERE ${whereSql}`,
+      params,
+    ),
+    pool.query(
+      `SELECT t.id, t.slug, t.source, t.external_id AS "externalId", t.title, t.object,
+              t.contracting_authority_name AS "authorityName",
+              t.contracting_authority_nif AS "authorityNif",
+              t.procedure_type AS "procedureType",
+              t.procedure_label AS "procedureLabel",
+              t.contract_types AS "contractTypes",
+              t.cpv_codes AS "cpvCodes",
+              t.cpv_labels AS "cpvLabels",
+              t.district, t.municipality,
+              t.estimated_value AS "estimatedValue",
+              t.price_label AS "priceLabel",
+              t.publication_date AS "publicationDate",
+              t.deadline, t.deadline_time AS "deadlineTime",
+              t.construction_relevant AS "constructionRelevant",
+              t.source_url AS "sourceUrl",
+              t.announcement_number AS "announcementNumber",
+              COALESCE(
+                json_agg(json_build_object(
+                  'subcategoryId', ar.subcategory_id,
+                  'classe', ar.classe,
+                  'inferred', ar.inferred
+                )) FILTER (WHERE ar.tender_id IS NOT NULL),
+                '[]'
+              ) AS alvara
+         FROM tenders t
+         LEFT JOIN tender_alvara_requirements ar ON ar.tender_id = t.id
+        WHERE ${whereSql}
+        GROUP BY t.id
+        ORDER BY ${ORDER_BY[filters.sort]}
+        LIMIT $14 OFFSET $15`,
+      [...params, filters.limit, filters.offset],
+    ),
+    pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM tenders
+          WHERE district IS NOT NULL AND btrim(district) <> ''
+       ) AS exists`,
+    ),
+  ]);
+  return {
+    data: rows.rows,
+    total: Number(total.rows[0]?.count ?? 0),
+    limit: filters.limit,
+    offset: filters.offset,
+    hasDistricts: Boolean(districts.rows[0]?.exists),
+  };
+}

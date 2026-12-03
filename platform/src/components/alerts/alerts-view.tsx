@@ -466,14 +466,14 @@ export function AlertsView() {
             {remindersList.length === 0 ? (
               <EmptyState
                 title="Nenhum lembrete com estas janelas"
-                description="Ative uma janela mais larga ou espere por prazos mais próximos na base simulada."
+                description="Os lembretes de prazo passam a sair dos anúncios reais. Esta lista fica vazia até essa correspondência correr na API."
               />
             ) : (
               remindersList.map((item) => (
                 <button
                   key={item.tender.id}
                   type="button"
-                  onClick={() => router.push(`/concursos/${item.tender.id}`)}
+                  onClick={() => router.push(`/concursos/ver/?id=${encodeURIComponent(item.tender.id)}`)}
                   className="flex items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10"
                 >
                   <span>

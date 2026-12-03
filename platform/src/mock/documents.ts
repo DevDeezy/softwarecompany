@@ -41,7 +41,7 @@ export const VAULT_DOCUMENTS: VaultDocument[] = [
     group: "Fiscal",
     issuedAt: "2026-09-04",
     expiresAt: "2026-12-04",
-    note: "Pedida para juntar às propostas de dezembro. Renovar antes do prazo da Escola de Celas.",
+    note: "Pedida para juntar às propostas. Renovar antes dos prazos em aberto.",
   },
   {
     id: "doc-ss",

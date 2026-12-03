@@ -164,7 +164,7 @@ export function TenderDetail({ tender }: { tender: Tender }) {
               <Fact label={tender.priceLabel} value={`${formatEUR(tender.estimatedValue)}, sem IVA`} />
               {canDraft ? (
                 <Link
-                  href={`/propostas/nova?concurso=${tender.id}`}
+                  href={`/propostas/nova?concurso=${encodeURIComponent(tender.id)}`}
                   className={cn(buttonVariants(), "mt-1 h-10")}
                 >
                   Gerar rascunho de proposta

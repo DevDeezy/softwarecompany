@@ -1,35 +1,28 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Mark } from "@/components/mark"
 import { ShellFallback } from "@/components/shell/fallback"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { ApiError, isRemoteEnabled, loginAccount, registerAccount } from "@/lib/remote-api"
+import { storeSession } from "@/lib/session"
 import { useWorkspace } from "@/lib/workspace"
-import { COMPANY, USERS } from "@/mock/company"
-import { fetchRemoteUsers, isRemoteEnabled, selectProfile, storeToken } from "@/lib/remote-api"
-import { ROLE_LABELS } from "@/mock/taxonomy"
-import { cn } from "@/lib/utils"
+import { useEffect } from "react"
 
 export function LoginScreen() {
-  const { ready, user, personas, login } = useWorkspace()
+  const { ready, user } = useWorkspace()
   const router = useRouter()
-  const [selected, setSelected] = useState(personas[0]?.id ?? "ines")
-  const [remoteIds, setRemoteIds] = useState<Record<string, string>>({})
-
-  useEffect(() => {
-    if (!isRemoteEnabled()) return
-    fetchRemoteUsers()
-      .then((rows) => {
-        const map: Record<string, string> = {}
-        for (const row of rows) {
-          const mock = USERS.find((user) => user.email === row.email)
-          if (mock) map[mock.id] = row.id
-        }
-        setRemoteIds(map)
-      })
-      .catch(() => setRemoteIds({}))
-  }, [])
+  const remote = isRemoteEnabled()
+  const [mode, setMode] = useState<"login" | "register">("login")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [name, setName] = useState("")
+  const [companyName, setCompanyName] = useState("")
+  const [error, setError] = useState("")
+  const [pending, setPending] = useState(false)
 
   useEffect(() => {
     if (ready && user) router.replace("/painel")
@@ -37,7 +30,32 @@ export function LoginScreen() {
 
   if (!ready || user) return <ShellFallback />
 
-  const persona = personas.find((item) => item.id === selected) ?? personas[0]
+  async function submit() {
+    setError("")
+    if (!remote) return
+    if (password.length < 10) {
+      setError("A palavra-passe tem de ter pelo menos 10 caracteres.")
+      return
+    }
+    setPending(true)
+    try {
+      const session =
+        mode === "login"
+          ? await loginAccount(email.trim(), password)
+          : await registerAccount({
+              email: email.trim(),
+              password,
+              name: name.trim(),
+              companyName: companyName.trim(),
+            })
+      storeSession(session.token, session.user)
+      router.push("/painel")
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Não foi possível entrar.")
+    } finally {
+      setPending(false)
+    }
+  }
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.15fr_0.85fr]">
@@ -69,23 +87,21 @@ export function LoginScreen() {
             Do anúncio à proposta, no mesmo sítio.
           </h1>
           <p className="mt-5 max-w-md text-base leading-7 text-sidebar-foreground/75">
-            Base de concursos públicos, alertas por alvará e distrito, cofre de
-            documentos e rascunhos de proposta. Feito para quem concorre com o
-            IMPIC à frente.
+            Anúncios públicos importados de dados.gov.pt, com conta própria para a empresa.
           </p>
         </div>
         <dl className="relative grid grid-cols-3 gap-6 text-sm">
           <div>
-            <dt className="text-sidebar-foreground/55">Alvará</dt>
-            <dd className="mt-1 font-heading text-lg text-white">Categorias IMPIC</dd>
+            <dt className="text-sidebar-foreground/55">Fonte</dt>
+            <dd className="mt-1 font-heading text-lg text-white">dados.gov.pt</dd>
           </div>
           <div>
-            <dt className="text-sidebar-foreground/55">Território</dt>
-            <dd className="mt-1 font-heading text-lg text-white">Distritos</dd>
+            <dt className="text-sidebar-foreground/55">Conta</dt>
+            <dd className="mt-1 font-heading text-lg text-white">Email e palavra-passe</dd>
           </div>
           <div>
-            <dt className="text-sidebar-foreground/55">Nesta fase</dt>
-            <dd className="mt-1 font-heading text-lg text-white">Dados simulados</dd>
+            <dt className="text-sidebar-foreground/55">Primeiro utilizador</dt>
+            <dd className="mt-1 font-heading text-lg text-white">Administrador</dd>
           </div>
         </dl>
       </section>
@@ -98,77 +114,104 @@ export function LoginScreen() {
             </span>
             <div>
               <p className="font-heading text-2xl leading-none">Pórtico</p>
-              <p className="text-xs text-muted-foreground">Demonstração</p>
+              <p className="text-xs text-muted-foreground">Conta</p>
             </div>
           </div>
-          <p className="text-xs font-medium tracking-[0.16em] text-copper uppercase">
-            Entrar
-          </p>
-          <h2 className="font-heading mt-2 text-3xl tracking-tight">
-            Escolha um perfil da {COMPANY.shortName}
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            A autenticação é simulada. Não há palavra-passe nem servidor de
-            contas. A sessão fica apenas neste browser.
-          </p>
-
-          <div className="mt-6 flex flex-col gap-2">
-            {personas.map((item) => {
-              const active = item.id === persona?.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelected(item.id)}
-                  aria-pressed={active}
-                  className={cn(
-                    "rounded-xl border bg-card px-4 py-3 text-left transition-colors",
-                    active
-                      ? "border-copper ring-2 ring-copper/30"
-                      : "hover:border-foreground/20",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-3">
-                    <span>
-                      <span className="block text-sm font-medium">{item.name}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {item.job}
-                      </span>
-                    </span>
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                      {ROLE_LABELS[item.role]}
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-
-          <Button
-            className="mt-6 h-10 w-full"
-            disabled={!persona}
-            onClick={() => {
-              if (!persona) return
-              const remoteId = remoteIds[persona.id]
-              const enter = async () => {
-                if (remoteId) {
-                  const session = await selectProfile(remoteId)
-                  storeToken(session.token)
-                }
-                login(persona.id)
-                router.push("/painel")
-              }
-              void enter()
-            }}
-          >
-            Entrar como {persona?.name ?? "utilizador"}
-          </Button>
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">
-            O plano de demonstração da empresa começa em Full. Um administrador
-            pode mudá-lo depois, para ver o que cada patamar abre ou fecha.
-          </p>
+          {!remote ? (
+            <>
+              <h2 className="font-heading text-3xl tracking-tight">É necessária a API</h2>
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                O Pórtico já não entra com perfis de demonstração. Defina NEXT_PUBLIC_API_URL
+                no build e volte a publicar o site para criar uma conta e ver os anúncios.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-xs font-medium tracking-[0.16em] text-copper uppercase">
+                {mode === "login" ? "Entrar" : "Criar conta"}
+              </p>
+              <h2 className="font-heading mt-2 text-3xl tracking-tight">
+                {mode === "login" ? "A sua conta" : "Registar a empresa"}
+              </h2>
+              <form
+                className="mt-6 flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void submit()
+                }}
+              >
+                {mode === "register" ? (
+                  <>
+                    <Field label="Nome" value={name} onChange={setName} autoComplete="name" />
+                    <Field
+                      label="Empresa"
+                      value={companyName}
+                      onChange={setCompanyName}
+                      autoComplete="organization"
+                    />
+                  </>
+                ) : null}
+                <Field
+                  label="Email"
+                  type="email"
+                  value={email}
+                  onChange={setEmail}
+                  autoComplete="email"
+                />
+                <Field
+                  label="Palavra-passe"
+                  type="password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                />
+                {error ? <p className="text-sm text-destructive">{error}</p> : null}
+                <Button className="mt-2 h-10 w-full" type="submit" disabled={pending}>
+                  {pending ? "A aguardar…" : mode === "login" ? "Entrar" : "Criar conta"}
+                </Button>
+              </form>
+              <button
+                type="button"
+                className="mt-4 text-sm text-muted-foreground underline-offset-4 hover:underline"
+                onClick={() => {
+                  setMode(mode === "login" ? "register" : "login")
+                  setError("")
+                }}
+              >
+                {mode === "login" ? "Ainda não tenho conta" : "Já tenho conta"}
+              </button>
+            </>
+          )}
         </div>
       </section>
+    </div>
+  )
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  autoComplete,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+  autoComplete?: string
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      <Input
+        type={type}
+        value={value}
+        autoComplete={autoComplete}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-9"
+        required
+      />
     </div>
   )
 }

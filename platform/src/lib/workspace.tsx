@@ -4,20 +4,28 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useSyncExternalStore,
 } from "react"
 import { buildDraftSections } from "@/lib/draft"
 import { allows } from "@/lib/permissions"
+import { isRemoteEnabled } from "@/lib/remote-api"
+import {
+  accountPlan,
+  accountToUser,
+  clearSession,
+  readAccount,
+  readToken,
+  subscribeSession,
+} from "@/lib/session"
 import {
   ALERT_RULES,
   INITIAL_READ_ALERTS,
   REMINDER_PREFS,
 } from "@/mock/alerts"
 import { getUser, USERS } from "@/mock/company"
-import { PROPOSALS } from "@/mock/proposals"
 import { getPlan } from "@/mock/taxonomy"
-import { getTender } from "@/mock/tenders"
 import type {
   AlertRule,
   CapabilityId,
@@ -26,6 +34,7 @@ import type {
   ProposalStatus,
   ReminderPrefs,
   SectionId,
+  Tender,
   User,
 } from "@/lib/types"
 
@@ -46,7 +55,7 @@ const defaultPersisted = (): Persisted => ({
   planId: "full",
   rules: ALERT_RULES,
   reminders: REMINDER_PREFS,
-  proposals: PROPOSALS,
+  proposals: [],
   readAlertIds: INITIAL_READ_ALERTS,
   subRequests: {},
 })
@@ -65,7 +74,7 @@ const serverSnapshot: Persisted = {
   planId: "full",
   rules: ALERT_RULES,
   reminders: REMINDER_PREFS,
-  proposals: PROPOSALS,
+  proposals: [],
   readAlertIds: INITIAL_READ_ALERTS,
   subRequests: {},
 }
@@ -161,7 +170,7 @@ type WorkspaceValue = {
   saveRule: (rule: AlertRule) => void
   deleteRule: (id: string) => void
   setReminders: (prefs: ReminderPrefs) => void
-  createProposal: (tenderId: string) => string | null
+  createProposal: (tender: Tender) => string | null
   saveProposalVersion: (
     id: string,
     sections: Record<SectionId, string>,
@@ -192,8 +201,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   )
   const ready = useSyncExternalStore(subscribeReady, () => true, () => false)
 
-  const user = state.userId ? getUser(state.userId) : null
-  const plan = getPlan(state.planId)
+  const account = useSyncExternalStore(subscribeSession, readAccount, () => null)
+  const token = useSyncExternalStore(subscribeSession, readToken, () => null)
+  const remote = isRemoteEnabled()
+  const user = remote && account && token ? accountToUser(account) : null
+  const plan = getPlan(remote ? accountPlan(account) : state.planId)
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      updatePersisted((current) => ({ ...current, userId: null }))
+      clearSession()
+    }
+    window.addEventListener("portico-unauthorized", onUnauthorized)
+    return () => window.removeEventListener("portico-unauthorized", onUnauthorized)
+  }, [])
 
   const login = useCallback((userId: string) => {
     if (!getUser(userId)) return
@@ -201,6 +222,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const logout = useCallback(() => {
+    clearSession()
     updatePersisted((current) => ({ ...current, userId: null }))
   }, [])
 
@@ -232,14 +254,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const createProposal = useCallback(
-    (tenderId: string) => {
-      const tender = getTender(tenderId)
-      if (!tender || !user) return null
-      const id = `prop-${tenderId}-${Date.now()}`
+    (tender: Tender) => {
+      if (!user) return null
+      const id = `prop-${tender.id}-${Date.now()}`
       const now = new Date().toISOString()
       const proposal: Proposal = {
         id,
-        tenderId,
+        tenderId: tender.id,
         title: `Proposta — ${tender.title}`,
         status: "rascunho",
         updatedAt: now,

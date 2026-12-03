@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { PROPOSAL_SECTIONS } from "@/lib/draft"
 import { formatDateTime } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
-import { coverageFor, getTender } from "@/lib/queries"
+import { tenderPath } from "@/lib/paths"
+import { coverageFor } from "@/lib/queries"
+import { fetchRemoteTender } from "@/lib/remote-api"
+import type { Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import type { SectionId } from "@/lib/types"
@@ -30,6 +33,22 @@ export function ProposalEditor({ id }: { id: string }) {
   const [active, setActive] = useState<SectionId>("identificacao")
   const [buffer, setBuffer] = useState<Record<SectionId, string> | null>(null)
   const [bufferFor, setBufferFor] = useState<string | null>(null)
+  const [tender, setTender] = useState<Tender | null>(null)
+
+  useEffect(() => {
+    if (!proposal) return
+    let cancelled = false
+    fetchRemoteTender(proposal.tenderId)
+      .then((row) => {
+        if (!cancelled) setTender(row)
+      })
+      .catch(() => {
+        if (!cancelled) setTender(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [proposal])
 
   if (!proposal || !latest) {
     return (
@@ -57,8 +76,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const isLatest = viewing.id === latest.id
   const canEdit = can("propostas") && proposal.status !== "submetida" && isLatest
   const sections = isLatest && buffer ? buffer : viewing.sections
-  const tender = getTender(proposal.tenderId)
-  const cover = tender ? coverageFor(tender) : null
+  const cover = tender && tender.subcategoryId ? safeCover(tender) : null
   const activeSection = PROPOSAL_SECTIONS.find((section) => section.id === active)
 
   return (
@@ -78,7 +96,7 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
           {tender ? (
-            <Link href={`/concursos/${tender.id}`} className="underline-offset-4 hover:underline">
+            <Link href={tenderPath(tender.id)} className="underline-offset-4 hover:underline">
               {tender.reference} · {tender.entity}
             </Link>
           ) : (
@@ -246,4 +264,12 @@ export function ProposalEditor({ id }: { id: string }) {
       </div>
     </div>
   )
+}
+
+function safeCover(tender: Tender) {
+  try {
+    return coverageFor(tender)
+  } catch {
+    return null
+  }
 }

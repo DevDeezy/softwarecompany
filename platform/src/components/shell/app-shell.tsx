@@ -118,8 +118,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ready,
     user,
     plan,
-    personas,
-    login,
     logout,
     setPlan,
     can,
@@ -171,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
         </div>
         <div className="border-t border-sidebar-border px-4 py-4 text-[11px] leading-5 text-sidebar-foreground/55">
-          Fase 1 · dados simulados
+          Anúncios públicos · dados.gov.pt
           <br />
           Referência {formatDate(REFERENCE_DATE)}
         </div>
@@ -250,19 +248,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {ROLE_LABELS[user.role]} · {user.email}
                 </span>
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Mudar perfil de demonstração</DropdownMenuLabel>
-              {personas.map((persona) => (
-                <DropdownMenuItem key={persona.id} onClick={() => login(persona.id)}>
-                  <span className="flex-1">
-                    {persona.name}
-                    <span className="block text-xs text-muted-foreground">
-                      {ROLE_LABELS[persona.role]}
-                    </span>
-                  </span>
-                  {persona.id === user.id ? <Check className="size-4" /> : null}
-                </DropdownMenuItem>
-              ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => {

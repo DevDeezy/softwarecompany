@@ -1,4 +1,5 @@
 import type { Role, Tender } from "@/lib/types"
+import { clearSession, readToken, type Account } from "@/lib/session"
 
 export function apiBaseUrl() {
   return process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? ""
@@ -45,61 +46,107 @@ type RemoteTender = {
   alvara: { subcategoryId: string; classe: number | null; inferred: boolean }[]
 }
 
-const TOKEN_KEY = "portico.apiToken"
-
-export function storeToken(token: string) {
-  if (typeof window === "undefined") return
-  window.localStorage.setItem(TOKEN_KEY, token)
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
 }
 
-export function readToken() {
-  if (typeof window === "undefined") return null
-  return window.localStorage.getItem(TOKEN_KEY)
-}
+type RequestOptions = { tolerate?: boolean }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has("content-type") && init.body) headers.set("content-type", "application/json")
   const token = readToken()
   if (token) headers.set("authorization", `Bearer ${token}`)
   const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, headers })
+  if (response.status === 401 && !options.tolerate) {
+    clearSession()
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("portico-unauthorized"))
+    }
+  }
   if (!response.ok) {
-    throw new Error(`API ${response.status} em ${path}`)
+    let message = `API ${response.status} em ${path}`
+    try {
+      const body = (await response.json()) as { message?: string }
+      if (body.message) message = body.message
+    } catch {
+      // Keep the status message.
+    }
+    throw new ApiError(response.status, message)
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 
-export async function fetchRemoteUsers() {
-  const body = await request<{ data: RemoteUser[] }>("/api/v1/users")
-  return body.data
-}
-
-export async function selectProfile(userId: string) {
-  return request<{ token: string; user: RemoteUser }>("/api/v1/auth/select-profile", {
+export async function registerAccount(input: {
+  email: string
+  password: string
+  name: string
+  companyName: string
+}) {
+  return request<{ token: string; user: Account }>("/api/v1/auth/register", {
     method: "POST",
-    body: JSON.stringify({ userId }),
-  })
+    body: JSON.stringify(input),
+  }, { tolerate: true })
 }
 
-export async function fetchRemoteTenders(query: {
+export async function loginAccount(email: string, password: string) {
+  return request<{ token: string; user: Account }>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  }, { tolerate: true })
+}
+
+export type TenderQuery = {
   q?: string
   region?: string
   cpv?: string
   alvaraCategory?: string
   deadlineFrom?: string
   deadlineTo?: string
-}) {
+  contractType?: string
+  procedure?: string
+  minValue?: string
+  maxValue?: string
+  status?: "open" | "closed" | "all"
+  sort?: "deadline-asc" | "deadline-desc" | "published-desc" | "value-desc" | "value-asc"
+  limit?: number
+  offset?: number
+}
+
+export type TenderPage = {
+  data: Tender[]
+  total: number
+  limit: number
+  offset: number
+  hasDistricts: boolean
+}
+
+export async function fetchRemoteTenders(query: TenderQuery = {}): Promise<TenderPage> {
   const params = new URLSearchParams()
-  if (query.q) params.set("q", query.q)
-  if (query.region) params.set("region", query.region)
-  if (query.cpv) params.set("cpv", query.cpv)
-  if (query.alvaraCategory) params.set("alvaraCategory", query.alvaraCategory)
-  if (query.deadlineFrom) params.set("deadlineFrom", query.deadlineFrom)
-  if (query.deadlineTo) params.set("deadlineTo", query.deadlineTo)
-  params.set("limit", "100")
-  const body = await request<{ data: RemoteTender[] }>(`/api/v1/tenders?${params.toString()}`)
-  return body.data.map(toUiTender)
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") params.set(key, String(value))
+  }
+  if (!params.has("limit")) params.set("limit", "25")
+  const body = await request<{
+    data: RemoteTender[]
+    total: number
+    limit: number
+    offset: number
+    hasDistricts?: boolean
+  }>(`/api/v1/tenders?${params.toString()}`)
+  return {
+    data: body.data.map(toUiTender),
+    total: body.total,
+    limit: body.limit,
+    offset: body.offset,
+    hasDistricts: Boolean(body.hasDistricts),
+  }
 }
 
 export async function fetchRemoteTender(id: string) {
@@ -138,12 +185,12 @@ function day(value: string | null, fallback: string) {
 }
 
 function toUiTender(row: RemoteTender): Tender {
-  const subcategory = row.alvara[0]?.subcategoryId ?? "1.1"
-  const classe = row.alvara[0]?.classe ?? 1
+  const subcategory = row.alvara[0]?.subcategoryId ?? ""
+  const classe = row.alvara[0]?.classe ?? 0
   const procedure = (row.procedureType ?? "concurso-publico") as Tender["procedure"]
   const contract = (row.contractTypes[0] ?? "empreitada") as Tender["contractType"]
-  const published = day(row.publicationDate, "2026-01-01")
-  const deadline = day(row.deadline, published)
+  const published = day(row.publicationDate, "")
+  const deadline = row.deadline ? day(row.deadline, "") : ""
   return {
     id: row.slug ?? row.id,
     reference: row.announcementNumber ?? row.id,
@@ -153,8 +200,8 @@ function toUiTender(row: RemoteTender): Tender {
     aiSummary: row.object ?? row.title,
     entity: row.authorityName ?? "Entidade adjudicante",
     entityKind: "Entidade pública",
-    distrito: row.district ?? "Lisboa",
-    concelho: row.municipality ?? row.district ?? "Lisboa",
+    distrito: row.district ?? "",
+    concelho: row.municipality ?? row.district ?? "",
     cpv: row.cpvCodes[0] ?? "",
     cpvLabel: row.cpvLabels[0] ?? "",
     subcategoryId: subcategory,

@@ -18,8 +18,25 @@ export function buildDraftSections(
 ): Record<SectionId, string> {
   const price = options?.price ?? Math.round(tender.estimatedValue * 0.94)
   const months = options?.months ?? tender.executionMonths
-  const cover = coverageFor(tender)
-  const licence = habilitacao(tender.subcategoryId, tender.alvaraClass)
+  let cover = {
+    ok: false,
+    reason: "O anúncio não indica a categoria de alvará exigida.",
+  }
+  let licenceLong = "categoria por confirmar"
+  let licenceName = "subcategoria não indicada"
+  if (tender.subcategoryId) {
+    try {
+      cover = coverageFor(tender)
+      const licence = habilitacao(tender.subcategoryId, tender.alvaraClass || 1)
+      licenceLong = licence.long
+      licenceName = licence.subcategory.name
+    } catch {
+      cover = {
+        ok: false,
+        reason: "A categoria indicada no anúncio não está na tabela de alvarás.",
+      }
+    }
+  }
   const consortium = options?.consortium ?? !cover.ok
 
   const identificacao = [
@@ -70,7 +87,7 @@ export function buildDraftSections(
 
   const declaracoes = [
     `Declaração de aceitação do caderno de encargos e do programa do procedimento ${tender.procedureCode}.`,
-    `Habilitação exigida: ${licence.long} — ${licence.subcategory.name}.`,
+    `Habilitação exigida: ${licenceLong} — ${licenceName}.`,
     cover.ok
       ? cover.reason
       : `${cover.reason} A proposta fica condicionada a consórcio ou subempreitada com entidade habilitada nessa subcategoria e classe.`,

@@ -1,9 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import { useEffect, useState } from "react"
 import { PageHeader, StatusPill } from "@/components/common"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
 import { daysUntil, formatDateShort, formatEUR } from "@/lib/format"
 import {
   DOC_TONE_LABEL,
@@ -11,29 +11,63 @@ import {
   toneForDoc,
   toneForTender,
 } from "@/lib/labels"
+import { tenderPath } from "@/lib/paths"
 import {
   documentTone,
   expiredDocuments,
   expiringDocuments,
-  openCoveredTenders,
   tenderStatus,
-  upcomingDeadlines,
   vaultWithTone,
 } from "@/lib/queries"
+import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
-import { ACTIVITY, COMPANY, USERS } from "@/mock/company"
+import { COMPANY } from "@/mock/company"
+import type { Tender } from "@/lib/types"
 import { ROLE_LABELS } from "@/mock/taxonomy"
-import { formatDateTime } from "@/lib/format"
 
 export function DashboardView() {
   const { user, plan, proposals } = useWorkspace()
-  if (!user) return null
+  const [openRows, setOpenRows] = useState<Tender[]>([])
+  const [openTotal, setOpenTotal] = useState(0)
+  const [soon, setSoon] = useState<Tender[]>([])
+  const [soonTotal, setSoonTotal] = useState(0)
 
-  const covered = [...openCoveredTenders()].sort((a, b) =>
-    a.deadline.localeCompare(b.deadline),
-  )
-  const pipeline = covered.reduce((sum, tender) => sum + tender.estimatedValue, 0)
-  const deadlines = upcomingDeadlines(14)
+  useEffect(() => {
+    if (!isRemoteEnabled()) return
+    const until = new Date()
+    until.setUTCDate(until.getUTCDate() + 14)
+    const deadlineTo = until.toISOString().slice(0, 10)
+    let cancelled = false
+    fetchRemoteTenders({ status: "open", sort: "deadline-asc", limit: 5 })
+      .then((page) => {
+        if (cancelled) return
+        setOpenRows(page.data)
+        setOpenTotal(page.total)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOpenRows([])
+          setOpenTotal(0)
+        }
+      })
+    fetchRemoteTenders({ status: "open", sort: "deadline-asc", deadlineTo, limit: 5 })
+      .then((page) => {
+        if (cancelled) return
+        setSoon(page.data.filter((tender) => tender.deadline))
+        setSoonTotal(page.total)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSoon([])
+          setSoonTotal(0)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  if (!user) return null
   const expiring = expiringDocuments(30)
   const expired = expiredDocuments()
   const vault = vaultWithTone()
@@ -47,7 +81,7 @@ export function DashboardView() {
       <PageHeader
         eyebrow={COMPANY.shortName}
         title={`Olá, ${firstName}`}
-        description={`Alvará n.º ${COMPANY.alvara} · plano ${plan.name} · perfil ${ROLE_LABELS[user.role]}. Os números abaixo usam a base simulada, com referência a 1 de dezembro de 2026.`}
+        description={`Plano ${plan.name} · perfil ${ROLE_LABELS[user.role]}. Os concursos vêm dos anúncios importados de dados.gov.pt.`}
       />
 
       {user.role === "admin" ? (
@@ -61,17 +95,9 @@ export function DashboardView() {
             <div>
               <p className="text-primary-foreground/70">Lugares</p>
               <p className="font-heading mt-1 text-2xl">
-                {USERS.length}
-                {seatLimit ? ` / ${seatLimit}` : ""}
+                {seatLimit ? String(seatLimit) : "Sem limite"}
               </p>
-              {seatLimit ? (
-                <Progress
-                  value={Math.min(100, (USERS.length / seatLimit) * 100)}
-                  className="mt-2 max-w-48"
-                />
-              ) : (
-                <p className="mt-1 text-primary-foreground/70">Sem limite indicado</p>
-              )}
+              <p className="mt-1 text-primary-foreground/70">Lugares incluídos no plano</p>
             </div>
             <div>
               <p className="text-primary-foreground/70">Plano</p>
@@ -93,19 +119,14 @@ export function DashboardView() {
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
-          label="Concursos cobertos em aberto"
-          value={String(covered.length)}
-          hint="A classe do alvará chega à subcategoria pedida."
-        />
-        <Kpi
-          label="Valor coberto em aberto"
-          value={formatEUR(pipeline)}
-          hint="Soma dos preços base compatíveis."
+          label="Concursos em aberto"
+          value={String(openTotal)}
+          hint="Anúncios com prazo por cumprir ou sem data limite."
         />
         <Kpi
           label="Prazos em 14 dias"
-          value={String(deadlines.length)}
-          hint="Inclui concursos fora do alvará."
+          value={String(soonTotal)}
+          hint="Contagem na base, não só os cinco listados."
         />
         <Kpi
           label="Documentos a renovar"
@@ -121,15 +142,18 @@ export function DashboardView() {
       <section className="grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader>
-            <CardTitle>Concursos recentes compatíveis</CardTitle>
+            <CardTitle>Próximos concursos em aberto</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            {covered.slice(0, 5).map((tender) => {
+            {openRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Ainda não há anúncios em aberto nesta base.</p>
+            ) : null}
+            {openRows.map((tender) => {
               const status = tenderStatus(tender)
               return (
                 <Link
                   key={tender.id}
-                  href={`/concursos/${tender.id}`}
+                  href={tenderPath(tender.id)}
                   className="flex flex-col gap-1 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/60 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <span className="min-w-0">
@@ -137,12 +161,13 @@ export function DashboardView() {
                       {tender.title}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {tender.entity} · {tender.distrito}
+                      {tender.entity}
+                      {tender.distrito ? ` · ${tender.distrito}` : ""}
                     </span>
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="text-sm tabular-nums">
-                      {formatEUR(tender.estimatedValue)}
+                      {tender.estimatedValue ? formatEUR(tender.estimatedValue) : "—"}
                     </span>
                     <StatusPill tone={toneForTender(status)}>
                       {TENDER_STATUS_LABEL[status]}
@@ -165,15 +190,15 @@ export function DashboardView() {
             <CardTitle>Prazos a chegar</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            {deadlines.length === 0 ? (
+            {soon.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Nenhum prazo nos próximos 14 dias.
               </p>
             ) : (
-              deadlines.map((tender) => (
+              soon.map((tender) => (
                 <Link
                   key={tender.id}
-                  href={`/concursos/${tender.id}`}
+                  href={tenderPath(tender.id)}
                   className="flex items-start justify-between gap-3"
                 >
                   <span>
@@ -241,14 +266,9 @@ export function DashboardView() {
               <CardTitle>Atividade da equipa</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              {ACTIVITY.map((item) => (
-                <p key={item.id} className="text-sm leading-6">
-                  <span className="font-medium">{item.actor}</span> {item.text}
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {formatDateTime(item.at)}
-                  </span>
-                </p>
-              ))}
+              <p className="text-sm leading-6 text-muted-foreground">
+                A atividade da equipa deixa de usar os concursos de demonstração. Os movimentos novos aparecem nas propostas desta conta.
+              </p>
             </CardContent>
           </Card>
         ) : (
