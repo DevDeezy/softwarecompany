@@ -1,12 +1,22 @@
 import cron from "node-cron";
 import { pool } from "./store.js";
 import { syncContracts } from "./contracts-sync.js";
+import { syncPortalContracts, syncPortalTenders } from "./portal-sync.js";
 import { reprocess, syncYear } from "./sync.js";
 
 function arg(name: string) {
   const index = process.argv.indexOf(name);
   if (index === -1) return undefined;
   return process.argv[index + 1];
+}
+
+function daysFromArgs() {
+  const value = arg("--days");
+  const days = value ? Number(value) : 7;
+  if (!Number.isInteger(days) || days < 1 || days > 60) {
+    throw new Error(`Intervalo inválido: ${value ?? days}`);
+  }
+  return days;
 }
 
 function yearFromArgs() {
@@ -81,14 +91,20 @@ const command = process.argv[2] || "daemon";
 
 try {
   if (command === "daemon") await daemon();
-  else if (command === "sync") {
+  else if (command === "sync" && process.argv.includes("--portal")) {
+    await syncPortalTenders(daysFromArgs());
+  } else if (command === "sync") {
     await syncYear({ year: yearFromArgs(), full: process.argv.includes("--full") });
   } else if (command === "reprocess") {
     await reprocess();
+  } else if (command === "contracts" && process.argv.includes("--portal")) {
+    await syncPortalContracts(daysFromArgs());
   } else if (command === "contracts") {
     await syncContracts({ year: yearFromArgs(), full: process.argv.includes("--full") });
   } else {
-    console.error("Comandos: daemon | sync [--full] [--year YYYY] | contracts [--full] [--year YYYY] | reprocess");
+    console.error(
+      "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | reprocess",
+    );
     process.exitCode = 2;
   }
 } catch (error) {

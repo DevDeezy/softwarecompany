@@ -95,13 +95,20 @@ docker compose run --no-deps --rm ingestion contracts --full --year 2026
 
 That downloads `contratos2026.zip` from dados.gov.pt (about 70 MB; the JSON inside is about 655 MB) and upserts every contract. Run it again to confirm the second pass reports `newCount: 0`.
 
-The incremental command tries the JSON search the base.gov.pt contracts page posts to (`POST /Base4/pt/resultados/` with `type=search_contratos`). If that response is empty or not JSON, the run says so and refreshes the yearly file instead:
+The incremental command refreshes the yearly file when dados.gov.pt has a newer copy:
 
 ```bash
 docker compose run --no-deps --rm ingestion contracts
 ```
 
-Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time (and at logon if that run was missed):
+Catch up the days after the file from the BASE website itself (the search page's `POST /Base4/pt/resultados/`). The same flag fills announcements into `tenders`:
+
+```bash
+docker compose run --no-deps --rm ingestion contracts --portal --days 7
+docker compose run --no-deps --rm ingestion sync --portal --days 7
+```
+
+`scripts/contracts-sync.sh` and `scripts/contracts-sync.ps1` run the file refresh, then both portal catch-ups. Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time. It does not need an administrator account. If the PC was off at 06:00, StartWhenAvailable runs the task when it is next available:
 
 ```powershell
 .\scripts\register-contracts-task.ps1

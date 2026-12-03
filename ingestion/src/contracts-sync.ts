@@ -90,7 +90,7 @@ async function loadHashes() {
   return new Map(result.rows.map((row) => [row.external_id, row.content_hash ?? ""]));
 }
 
-async function applyRecord(
+export async function applyContractRecord(
   client: import("pg").PoolClient,
   raw: RawContract,
   hashes: Map<string, string>,
@@ -190,7 +190,7 @@ async function importFile(filePath: string, runId: string, skip: number) {
         continue;
       }
       if (limit !== null && counts.fetched >= limit) break;
-      const outcome = await applyRecord(client, chunk.value, hashes, runId);
+      const outcome = await applyContractRecord(client, chunk.value, hashes, runId);
       counts.fetched += 1;
       if (outcome === "new") counts.newCount += 1;
       else if (outcome === "updated") counts.updatedCount += 1;

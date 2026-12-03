@@ -22,8 +22,10 @@ stamp() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
     source .env
     set +a
   fi
-  docker compose run --no-deps --rm ingestion contracts
-  status=$?
-  echo "[$(stamp)] exit ${status}"
-  exit "$status"
+  fail=0
+  docker compose run --no-deps --rm ingestion contracts || fail=1
+  docker compose run --no-deps --rm ingestion contracts --portal --days 7 || fail=1
+  docker compose run --no-deps --rm ingestion sync --portal --days 7 || fail=1
+  echo "[$(stamp)] exit ${fail}"
+  exit "$fail"
 } >>"$LOG" 2>&1

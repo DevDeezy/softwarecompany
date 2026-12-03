@@ -25,7 +25,12 @@ if (Test-Path .env) {
     Set-Item -Path "Env:$name" -Value $value
   }
 }
+$fail = 0
 docker compose run --no-deps --rm ingestion contracts *>> $log
-$code = $LASTEXITCODE
-Write-Log "exit $code"
-exit $code
+if ($LASTEXITCODE -ne 0) { $fail = 1 }
+docker compose run --no-deps --rm ingestion contracts --portal --days 7 *>> $log
+if ($LASTEXITCODE -ne 0) { $fail = 1 }
+docker compose run --no-deps --rm ingestion sync --portal --days 7 *>> $log
+if ($LASTEXITCODE -ne 0) { $fail = 1 }
+Write-Log "exit $fail"
+exit $fail

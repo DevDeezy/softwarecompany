@@ -14,8 +14,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $script = Join-Path $repo "scripts\contracts-sync.ps1"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -File `"$script`""
 $daily = New-ScheduledTaskTrigger -Daily -At 06:00
-$logon = New-ScheduledTaskTrigger -AtLogOn
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($daily, $logon) -Settings $settings -User $env:USERNAME -Force | Out-Null
-Write-Host "Registered '$taskName' daily at 06:00, and at logon if that run was missed."
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $daily -Settings $settings -Force | Out-Null
+Write-Host "Registered '$taskName' daily at 06:00. If the PC was off, StartWhenAvailable runs it at the next logon."
 Write-Host "It runs $script"
