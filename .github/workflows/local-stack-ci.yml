@@ -1,0 +1,161 @@
+name: Local stack CI
+
+on:
+  push:
+    branches:
+      - cursor/portico-milestone-2-1ac4
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Typecheck and build the API
+        working-directory: api
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+  ingestion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ingestion/package-lock.json
+      - name: Typecheck, test, and build ingestion
+        working-directory: ingestion
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - name: Static export still builds
+        working-directory: platform
+        run: |
+          npm ci
+          npm run build
+
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose without starting cloudflared
+        run: |
+          cp db/.env.example .env
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev --profile tunnel config >/dev/null
+          docker compose --profile tunnel config >/dev/null
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: portico
+          POSTGRES_PASSWORD: portico
+          POSTGRES_DB: portico
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U portico -d portico"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://portico:portico@127.0.0.1:5432/portico
+      JWT_SECRET: ci-test-secret-not-for-production
+      JWT_TTL: 1h
+      PORT: "8080"
+      IMPIC_API_TOKEN: ""
+      DADOS_GOV_CACHE_DIR: ${{ github.workspace }}/.cache/dados-gov
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            ingestion/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: .cache/dados-gov
+          key: dados-gov-anuncios-2026-v1
+      - name: Install clients
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply migrations and seed
+        env:
+          POSTGRES_USER: portico
+          POSTGRES_PASSWORD: portico
+          POSTGRES_DB: portico
+          PGHOST: 127.0.0.1
+        run: |
+          PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -f db/migrations/0001_init.sql
+          PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -f db/seed.sql
+      - name: Build API and ingestion
+        run: |
+          npm ci --prefix api
+          npm run build --prefix api
+          npm ci --prefix ingestion
+          npm run build --prefix ingestion
+      - name: Start API and curl every route
+        run: |
+          node api/dist/index.js > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/api/v1/health && break
+            sleep 1
+          done
+          bash scripts/smoke-api.sh
+      - name: First BASE sync of the 2026 anúncios file
+        run: node ingestion/dist/cli.js sync --full --year 2026
+      - name: Second sync is incremental
+        run: |
+          node ingestion/dist/cli.js sync --year 2026
+          PGPASSWORD=portico psql -h 127.0.0.1 -U portico -d portico -v ON_ERROR_STOP=1 -c "
+            SELECT new_count, unchanged_count, status, meta->'v2'->>'detail' AS v2
+              FROM job_runs
+             WHERE job_name = 'sync'
+             ORDER BY started_at DESC
+             LIMIT 1;" -tA > /tmp/second-sync.txt
+          cat /tmp/second-sync.txt
+          python3 - <<'PY'
+          line=open("/tmp/second-sync.txt").read().strip().split("|")
+          new, unchanged, status, detail = line[0], line[1], line[2], line[3]
+          assert new == "0", new
+          assert int(unchanged) > 0, unchanged
+          assert "IMPIC token missing" in detail, detail
+          print("incremental ok", unchanged, "unchanged")
+          PY
+      - name: Reprocess stored snapshots
+        run: node ingestion/dist/cli.js reprocess
+      - name: Stop API
+        if: always()
+        run: if [ -f /tmp/api.pid ]; then kill "$(cat /tmp/api.pid)" || true; fi
