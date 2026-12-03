@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ShellFallback } from "@/components/shell/fallback";
+import { RemoteTender } from "@/components/tenders/remote-tender";
 import { TenderDetail } from "@/components/tenders/tender-detail";
 import { getTender, tenders } from "@/mock/tenders";
 
@@ -34,6 +34,6 @@ export default function TenderPage({
 async function TenderBody({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const tender = getTender(id);
-  if (!tender) notFound();
+  if (!tender) return <RemoteTender id={id} />;
   return <TenderDetail tender={tender} />;
 }
