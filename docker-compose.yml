@@ -1,0 +1,97 @@
+name: portico
+
+networks:
+  portico:
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-portico}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-portico}
+      POSTGRES_DB: ${POSTGRES_DB:-portico}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [portico]
+    restart: unless-stopped
+
+  migrate:
+    image: postgres:16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-portico}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-portico}
+      POSTGRES_DB: ${POSTGRES_DB:-portico}
+    volumes:
+      - ./db/migrations:/migrations:ro
+      - ./db/seed.sql:/seed/seed.sql:ro
+      - ./db/migrate.sh:/migrate.sh:ro
+    entrypoint: ["/bin/bash", "/migrate.sh"]
+    networks: [portico]
+    restart: "no"
+
+  api:
+    build: ./api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-portico}:${POSTGRES_PASSWORD:-portico}@postgres:5432/${POSTGRES_DB:-portico}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-a-long-random-string}
+      JWT_TTL: ${JWT_TTL:-8h}
+      PORT: "8080"
+    networks: [portico]
+    restart: unless-stopped
+
+  ingestion:
+    build: ./ingestion
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-portico}:${POSTGRES_PASSWORD:-portico}@postgres:5432/${POSTGRES_DB:-portico}
+      SYNC_CRON: ${SYNC_CRON:-0 */6 * * *}
+      IMPIC_API_TOKEN: ${IMPIC_API_TOKEN:-}
+      DADOS_GOV_CACHE_DIR: /cache
+    volumes:
+      - dados-cache:/cache
+    networks: [portico]
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: ["tunnel"]
+    build: ./cloudflared
+    depends_on:
+      - api
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      TUNNEL_URL: http://api:8080
+    networks: [portico]
+    restart: unless-stopped
+
+  adminer:
+    profiles: ["dev"]
+    image: adminer:4
+    depends_on:
+      - postgres
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks: [portico]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  dados-cache:

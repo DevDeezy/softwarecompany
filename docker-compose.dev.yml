@@ -1,0 +1,9 @@
+# Local-only port bindings. Not used by the tunnel-only profile.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+  api:
+    ports:
+      - "127.0.0.1:8080:8080"
