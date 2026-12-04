@@ -1,15 +1,17 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ExternalLink, Search } from "lucide-react"
 import { EmptyState, PageHeader } from "@/components/common"
+import { CpvField } from "@/components/cpv-field"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatDateShort, formatEUR } from "@/lib/format"
 import { baseContractUrl, contractPath } from "@/lib/paths"
+import { useListUrl, usePublishListUrl } from "@/lib/list-url"
 import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 import { CONTRACT_LABELS } from "@/mock/taxonomy"
 
@@ -20,6 +22,8 @@ export function ContractList() {
   const remote = isRemoteEnabled()
   const [qInput, setQInput] = useState("")
   const [q, setQ] = useState("")
+  const [cpvInput, setCpvInput] = useState("")
+  const [cpv, setCpv] = useState("")
   const [contractType, setContractType] = useState("todos")
   const [procedure, setProcedure] = useState("")
   const [minPrice, setMinPrice] = useState("")
@@ -28,6 +32,9 @@ export function ContractList() {
   const [dateTo, setDateTo] = useState("")
   const [sort, setSort] = useState("published-desc")
   const [page, setPage] = useState(1)
+  const [ready, setReady] = useState(false)
+  const pageResetArmed = useRef(false)
+  const initialUrl = useListUrl()
   const [rows, setRows] = useState<RemoteContract[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -39,15 +46,36 @@ export function ContractList() {
   }, [qInput])
 
   useEffect(() => {
-    setPage(1)
-  }, [q, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+    const timer = window.setTimeout(() => setCpv(cpvInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [cpvInput])
 
   useEffect(() => {
-    if (!remote) return
+    if (!initialUrl) return
+    setCpvInput(initialUrl.cpv)
+    setCpv(initialUrl.cpv)
+    setPage(initialUrl.page)
+    setReady(true)
+  }, [initialUrl])
+
+  usePublishListUrl(cpv, page, ready)
+
+  useEffect(() => {
+    if (!ready) return
+    if (!pageResetArmed.current) {
+      pageResetArmed.current = true
+      return
+    }
+    setPage(1)
+  }, [ready, q, cpv, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+
+  useEffect(() => {
+    if (!remote || !ready) return
     let cancelled = false
     setLoading(true)
     fetchRemoteContracts({
       q: q || undefined,
+      cpv: cpv || undefined,
       contractType: contractType !== "todos" ? contractType : undefined,
       procedure: procedure || undefined,
       minPrice: minPrice || undefined,
@@ -76,7 +104,7 @@ export function ContractList() {
     return () => {
       cancelled = true
     }
-  }, [remote, q, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+  }, [remote, ready, q, cpv, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
   if (!remote) {
     return (
@@ -107,6 +135,7 @@ export function ContractList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <CpvField value={cpvInput} onChange={setCpvInput} />
           <FieldSelect
             label="Tipo de contrato"
             value={contractType}
@@ -148,9 +177,29 @@ export function ContractList() {
             ]}
           />
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">
-          {loading ? "A carregar…" : `${numberFormat.format(rows.length)} de ${numberFormat.format(total)}`}
-        </p>
+        <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3 text-sm text-muted-foreground">
+          <span>{loading ? "A carregar…" : `${numberFormat.format(rows.length)} de ${numberFormat.format(total)}`}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setQInput("")
+              setQ("")
+              setCpvInput("")
+              setCpv("")
+              setContractType("todos")
+              setProcedure("")
+              setMinPrice("")
+              setMaxPrice("")
+              setDateFrom("")
+              setDateTo("")
+              setSort("published-desc")
+              setPage(1)
+            }}
+          >
+            Limpar filtros
+          </Button>
+        </div>
       </section>
       {error ? (
         <EmptyState title="Não foi possível listar os contratos" description={error} />

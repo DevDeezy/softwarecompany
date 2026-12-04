@@ -28,6 +28,7 @@ export type TenderFilters = {
   minValue: string
   maxValue: string
   deadlineUntil: string
+  cpv: string
   status: string
   coveredOnly: boolean
   sort: string
@@ -44,6 +45,7 @@ export const DEFAULT_FILTERS: TenderFilters = {
   minValue: "",
   maxValue: "",
   deadlineUntil: "",
+  cpv: "",
   status: "abertos",
   coveredOnly: false,
   sort: "prazo",
@@ -134,6 +136,12 @@ export function filterTenders(filters: TenderFilters, source: Tender[] = []) {
       return false
     }
     if (filters.deadlineUntil && tender.deadline > filters.deadlineUntil) return false
+    if (filters.cpv.trim()) {
+      const digits = filters.cpv.replace(/\D/g, "")
+      const prefix = digits.length > 8 ? digits.slice(0, 8) : digits
+      const stem = tender.cpv.replace(/\D/g, "")
+      if (prefix.length >= 2 && !stem.startsWith(prefix)) return false
+    }
     if (filters.coveredOnly && !coverageFor(tender).ok) return false
     if (!query) return true
     const haystack = [

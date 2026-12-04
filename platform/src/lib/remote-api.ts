@@ -107,6 +107,18 @@ export async function loginAccount(email: string, password: string) {
   }, { tolerate: true })
 }
 
+export type CpvSuggestion = {
+  code: string
+  description: string
+}
+
+export async function fetchCpvSuggestions(q: string) {
+  const params = new URLSearchParams()
+  if (q.trim()) params.set("q", q.trim())
+  const body = await request<{ data: CpvSuggestion[] }>(`/api/v1/cpv?${params.toString()}`)
+  return body.data.slice(0, 20)
+}
+
 export type TenderQuery = {
   q?: string
   region?: string
@@ -183,6 +195,7 @@ export type ContractQuery = {
   procedure?: string
   contractType?: string
   announcement?: string
+  cpv?: string
   minPrice?: string
   maxPrice?: string
   dateFrom?: string

@@ -1,9 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Search } from "lucide-react"
 import { EmptyState, PageHeader, StatusPill } from "@/components/common"
+import { CpvField } from "@/components/cpv-field"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,6 +26,7 @@ import {
   tenderStatus,
   type TenderFilters,
 } from "@/lib/queries"
+import { useListUrl, usePublishListUrl } from "@/lib/list-url"
 import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
 import type { Tender } from "@/lib/types"
 import {
@@ -57,7 +59,12 @@ export function TenderList() {
   const [filters, setFilters] = useState<TenderFilters>(DEFAULT_FILTERS)
   const [qInput, setQInput] = useState(DEFAULT_FILTERS.q)
   const [debouncedQ, setDebouncedQ] = useState(DEFAULT_FILTERS.q)
+  const [cpvInput, setCpvInput] = useState("")
+  const [debouncedCpv, setDebouncedCpv] = useState("")
   const [page, setPage] = useState(1)
+  const [ready, setReady] = useState(false)
+  const pageResetArmed = useRef(false)
+  const initialUrl = useListUrl()
   const [rows, setRows] = useState<Tender[]>([])
   const [total, setTotal] = useState(0)
   const [hasDistricts, setHasDistricts] = useState(false)
@@ -70,9 +77,31 @@ export function TenderList() {
   }, [qInput])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedCpv(cpvInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [cpvInput])
+
+  useEffect(() => {
+    if (!initialUrl) return
+    setCpvInput(initialUrl.cpv)
+    setDebouncedCpv(initialUrl.cpv)
+    setPage(initialUrl.page)
+    setReady(true)
+  }, [initialUrl])
+
+  usePublishListUrl(debouncedCpv, page, ready)
+
+  useEffect(() => {
+    if (!ready) return
+    if (!pageResetArmed.current) {
+      pageResetArmed.current = true
+      return
+    }
     setPage(1)
   }, [
+    ready,
     debouncedQ,
+    debouncedCpv,
     filters.distrito,
     filters.categoryId,
     filters.subcategoryId,
@@ -86,7 +115,7 @@ export function TenderList() {
   ])
 
   useEffect(() => {
-    if (!remote) return
+    if (!remote || !ready) return
     let cancelled = false
     setLoading(true)
     const alvara =
@@ -97,6 +126,7 @@ export function TenderList() {
           : undefined
     fetchRemoteTenders({
       q: debouncedQ || undefined,
+      cpv: debouncedCpv || undefined,
       region: hasDistricts && filters.distrito !== "todos" ? filters.distrito : undefined,
       alvaraCategory: alvara,
       deadlineTo: filters.deadlineUntil || undefined,
@@ -128,7 +158,7 @@ export function TenderList() {
     return () => {
       cancelled = true
     }
-  }, [remote, debouncedQ, filters, page, hasDistricts])
+  }, [remote, ready, debouncedQ, debouncedCpv, filters, page, hasDistricts])
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
@@ -183,6 +213,7 @@ export function TenderList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <CpvField value={cpvInput} onChange={setCpvInput} />
           <FieldSelect
             label="Categoria de alvará"
             value={filters.categoryId}
@@ -301,6 +332,9 @@ export function TenderList() {
                 setFilters(DEFAULT_FILTERS)
                 setQInput("")
                 setDebouncedQ("")
+                setCpvInput("")
+                setDebouncedCpv("")
+                setPage(1)
               }}
             >
               Limpar filtros

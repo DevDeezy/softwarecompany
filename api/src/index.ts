@@ -13,6 +13,7 @@ import {
 import { findUserForLogin, listUsers, pool, touchLogin, type AuthUser } from "./db.js";
 import { verifyPassword } from "./passwords.js";
 import { contractById, searchContracts } from "./contract-query.js";
+import { suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
 
 const app = Fastify({ logger: true });
@@ -174,6 +175,21 @@ const tenderQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+const cpvQuery = z.object({
+  q: z.preprocess(
+    (value) => (typeof value === "string" ? value : ""),
+    z.string().trim().max(80),
+  ),
+});
+
+app.get("/api/v1/cpv", { preHandler: requireUser }, async (request, reply) => {
+  const parsed = cpvQuery.safeParse(request.query);
+  if (!parsed.success) {
+    return reply.code(400).send({ error: "invalid", message: "Filtro CPV inválido." });
+  }
+  return { data: await suggestCpv(parsed.data.q) };
+});
+
 app.get("/api/v1/tenders", { preHandler: requireUser }, async (request, reply) => {
   const parsed = tenderQuery.safeParse(request.query);
   if (!parsed.success) {
@@ -192,6 +208,7 @@ const contractQuery = z.object({
     z.enum(["empreitada", "concessao", "acordo-quadro", "servicos"]).optional(),
   ),
   announcement: optionalText,
+  cpv: optionalText,
   minPrice: optionalNumber,
   maxPrice: optionalNumber,
   dateFrom: optionalDate,

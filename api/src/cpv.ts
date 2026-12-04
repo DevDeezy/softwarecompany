@@ -1,0 +1,70 @@
+import { pool } from "./db.js";
+
+/**
+ * Digit prefix used for CPV matching.
+ * `45` and `45233` stay as typed. `45233140-2` and `452331402` both become
+ * the 8-digit code, without the check digit. Fewer than two digits is ignored.
+ */
+export function cpvPrefix(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const compact = value.trim().replace(/\s+/g, "");
+  if (!compact) return null;
+  const withCheck = compact.match(/^(\d{2,8})-(\d)$/);
+  if (withCheck) return withCheck[1];
+  const digits = compact.replace(/\D/g, "");
+  if (digits.length < 2) return null;
+  if (digits.length > 8) return digits.slice(0, 8);
+  return digits;
+}
+
+export function cpvSuggestionParts(value: string) {
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return { prefix: null as string | null, text: null as string | null };
+  const prefix = cpvPrefix(trimmed);
+  const text = /[A-Za-zÀ-ÿ]/.test(trimmed) ? trimmed : null;
+  return { prefix, text };
+}
+
+function likeContains(value: string) {
+  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+export type CpvSuggestion = { code: string; description: string };
+
+export async function suggestCpv(raw: string): Promise<CpvSuggestion[]> {
+  const { prefix, text } = cpvSuggestionParts(raw);
+  if (!prefix && !text) return [];
+  const result = await pool.query<{ code: string; description: string }>(
+    `WITH expanded AS (
+       SELECT c.code, l.label
+         FROM tenders t
+         CROSS JOIN LATERAL unnest(t.cpv_codes) WITH ORDINALITY AS c(code, ord)
+         LEFT JOIN LATERAL unnest(t.cpv_labels) WITH ORDINALITY AS l(label, ord)
+           ON l.ord = c.ord
+       UNION ALL
+       SELECT c.code, l.label
+         FROM contracts t
+         CROSS JOIN LATERAL unnest(t.cpv_codes) WITH ORDINALITY AS c(code, ord)
+         LEFT JOIN LATERAL unnest(t.cpv_labels) WITH ORDINALITY AS l(label, ord)
+           ON l.ord = c.ord
+     )
+     SELECT (array_agg(code ORDER BY length(code) DESC))[1] AS code,
+            coalesce(
+              (array_agg(label ORDER BY length(label) DESC NULLS LAST)
+                 FILTER (WHERE label IS NOT NULL AND btrim(label) <> ''))[1],
+              ''
+            ) AS description
+       FROM expanded
+      WHERE code IS NOT NULL
+        AND btrim(code) <> ''
+        AND (
+          ($1::text IS NOT NULL AND split_part(code, '-', 1) LIKE $1 || '%')
+          OR ($2::text IS NOT NULL AND label ILIKE $2 ESCAPE '\\')
+        )
+      GROUP BY split_part(code, '-', 1)
+      ORDER BY split_part(code, '-', 1)
+      LIMIT 20`,
+    [prefix, text ? likeContains(text) : null],
+  );
+  return result.rows;
+}

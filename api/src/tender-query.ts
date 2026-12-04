@@ -1,3 +1,4 @@
+import { cpvPrefix } from "./cpv.js";
 import { pool } from "./db.js";
 
 export type TenderFilters = {
@@ -49,31 +50,27 @@ export async function searchTenders(filters: TenderFilters) {
         WHERE code ILIKE $2 ESCAPE '\\'
       ))`,
     `($3::text IS NULL OR t.district = $3)`,
-    `($4::text IS NULL OR EXISTS (
-        SELECT 1 FROM unnest(t.cpv_codes) code
-        WHERE code = $4 OR code ILIKE $5 ESCAPE '\\'
-      ))`,
-    `($6::text IS NULL OR EXISTS (
+    `($4::text IS NULL OR cpv_stem_text(t.cpv_codes) LIKE '%|' || $4 || '%')`,
+    `($5::text IS NULL OR EXISTS (
         SELECT 1 FROM tender_alvara_requirements ar
         JOIN alvara_subcategories s ON s.id = ar.subcategory_id
-        WHERE ar.tender_id = t.id AND (s.category_id = $6 OR ar.subcategory_id = $6)
+        WHERE ar.tender_id = t.id AND (s.category_id = $5 OR ar.subcategory_id = $5)
       ))`,
-    `($7::date IS NULL OR t.deadline >= $7)`,
-    `($8::date IS NULL OR t.deadline <= $8)`,
-    `($9::text IS NULL OR $9 = ANY (t.contract_types))`,
-    `($10::text IS NULL OR t.procedure_type = $10)`,
-    `($11::numeric IS NULL OR t.estimated_value >= $11)`,
-    `($12::numeric IS NULL OR t.estimated_value <= $12)`,
-    `($13::text = 'all'
-      OR ($13 = 'open' AND (t.deadline IS NULL OR t.deadline >= CURRENT_DATE))
-      OR ($13 = 'closed' AND t.deadline IS NOT NULL AND t.deadline < CURRENT_DATE))`,
+    `($6::date IS NULL OR t.deadline >= $6)`,
+    `($7::date IS NULL OR t.deadline <= $7)`,
+    `($8::text IS NULL OR $8 = ANY (t.contract_types))`,
+    `($9::text IS NULL OR t.procedure_type = $9)`,
+    `($10::numeric IS NULL OR t.estimated_value >= $10)`,
+    `($11::numeric IS NULL OR t.estimated_value <= $11)`,
+    `($12::text = 'all'
+      OR ($12 = 'open' AND (t.deadline IS NULL OR t.deadline >= CURRENT_DATE))
+      OR ($12 = 'closed' AND t.deadline IS NOT NULL AND t.deadline < CURRENT_DATE))`,
   ];
   const params = [
     filters.q ? likeContains(filters.q) : null,
     filters.q ? likePrefix(filters.q) : null,
     filters.region && filters.region !== "todos" ? filters.region : null,
-    filters.cpv || null,
-    filters.cpv ? likePrefix(filters.cpv) : null,
+    cpvPrefix(filters.cpv),
     filters.alvaraCategory || null,
     filters.deadlineFrom ?? null,
     filters.deadlineTo ?? null,
@@ -119,7 +116,7 @@ export async function searchTenders(filters: TenderFilters) {
         WHERE ${whereSql}
         GROUP BY t.id
         ORDER BY ${ORDER_BY[filters.sort]}
-        LIMIT $14 OFFSET $15`,
+        LIMIT $13 OFFSET $14`,
       [...params, filters.limit, filters.offset],
     ),
     pool.query<{ exists: boolean }>(
