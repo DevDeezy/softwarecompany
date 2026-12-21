@@ -1,9 +1,12 @@
 "use client"
 
+import { useState } from "react"
 import { toast } from "sonner"
 import { Check, Minus } from "lucide-react"
 import { PageHeader, StatusPill } from "@/components/common"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Table,
   TableBody,
@@ -15,6 +18,7 @@ import {
 import { formatEUR, classCeiling } from "@/lib/format"
 import { CAPABILITIES } from "@/lib/permissions"
 import { habilitacao } from "@/lib/queries"
+import { ApiError, changePassword, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import { COMPANY, QUALIFICATIONS, USERS } from "@/mock/company"
 import { ALVARA_CLASSES, PLANS, ROLE_LABELS } from "@/mock/taxonomy"
@@ -32,6 +36,8 @@ export function SettingsView() {
         title="Definições"
         description="Lugares, papéis e o plano de demonstração. Não há faturação nem diretório de identidades nesta fase."
       />
+
+      {isRemoteEnabled() ? <ChangePasswordCard email={user.email} /> : null}
 
       <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
         <h2 className="font-heading text-2xl">{COMPANY.name}</h2>
@@ -225,6 +231,111 @@ export function SettingsView() {
           </Button>
         </section>
       ) : null}
+    </div>
+  )
+}
+
+function ChangePasswordCard({ email }: { email: string }) {
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [error, setError] = useState("")
+  const [pending, setPending] = useState(false)
+
+  async function submit() {
+    setError("")
+    if (!currentPassword) {
+      setError("Indique a palavra-passe atual.")
+      return
+    }
+    if (newPassword.length < 10) {
+      setError("A nova palavra-passe tem de ter pelo menos 10 caracteres.")
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError("A confirmação da palavra-passe não coincide.")
+      return
+    }
+    setPending(true)
+    try {
+      const result = await changePassword(currentPassword, newPassword)
+      setCurrentPassword("")
+      setNewPassword("")
+      setConfirmPassword("")
+      toast.success(result.message || "Palavra-passe atualizada.")
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Não foi possível alterar a palavra-passe.")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+      <h2 className="font-heading text-2xl">Alterar palavra-passe</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Conta {email}. A nova palavra-passe tem de ter pelo menos 10 caracteres.
+      </p>
+      <form
+        className="mt-4 grid max-w-md gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <PasswordField
+          label="Palavra-passe atual"
+          value={currentPassword}
+          onChange={setCurrentPassword}
+          autoComplete="current-password"
+        />
+        <PasswordField
+          label="Nova palavra-passe"
+          value={newPassword}
+          onChange={setNewPassword}
+          autoComplete="new-password"
+        />
+        <PasswordField
+          label="Confirmar palavra-passe"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+          autoComplete="new-password"
+        />
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <Button className="h-10 w-fit" type="submit" disabled={pending}>
+          {pending ? "A aguardar…" : "Guardar palavra-passe"}
+        </Button>
+      </form>
+    </section>
+  )
+}
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete?: string
+}) {
+  const id = label.toLowerCase().replace(/\s+/g, "-")
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type="password"
+        value={value}
+        autoComplete={autoComplete}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-9"
+        required
+      />
     </div>
   )
 }

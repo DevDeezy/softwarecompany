@@ -11,7 +11,21 @@ import {
   signSession,
 } from "./auth.js";
 import { findUserForLogin, listUsers, pool, touchLogin, type AuthUser } from "./db.js";
-import { verifyPassword } from "./passwords.js";
+import { hashPassword, verifyPassword } from "./passwords.js";
+import {
+  GENERIC_FORGOT_MESSAGE,
+  PASSWORD_MIN_LENGTH,
+  RESET_TOKEN_TTL_MS,
+  consumeResetToken,
+  createResetToken,
+  deliverResetLink,
+  findAccountIdByEmail,
+  hashResetToken,
+  readPasswordHash,
+  resetPasswordUrl,
+  storeResetToken,
+  updatePasswordHash,
+} from "./password-reset.js";
 import { contractById, searchContracts } from "./contract-query.js";
 import { suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
@@ -48,17 +62,40 @@ app.get("/api/v1/health", async () => {
   return { ok: true, service: "portico-api" };
 });
 
-const authLimit = { config: { rateLimit: { max: 8, timeWindow: "1 minute" } } };
+const authLimit = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
 
 const credentials = z.object({
   email: z.string().trim().email().max(200),
-  password: z.string().min(10).max(200),
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(200),
 });
 
 const registerBody = credentials.extend({
   name: z.string().trim().min(2).max(120),
   companyName: z.string().trim().min(2).max(160),
 });
+
+const forgotBody = z.object({
+  email: z.string().trim().email().max(200),
+});
+
+const resetBody = z.object({
+  token: z.string().trim().min(16).max(200),
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(200),
+});
+
+const changePasswordBody = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(200),
+});
+
+function registerErrorMessage(error: z.ZodError) {
+  const field = error.issues[0]?.path[0];
+  if (field === "email") return "Indique um email válido.";
+  if (field === "password") return "A palavra-passe tem de ter pelo menos 10 caracteres.";
+  if (field === "name") return "O nome tem de ter pelo menos 2 caracteres.";
+  if (field === "companyName") return "O nome da empresa tem de ter pelo menos 2 caracteres.";
+  return "Dados de registo inválidos.";
+}
 
 function sessionSecret() {
   const secret = process.env.JWT_SECRET?.trim() ?? "";
@@ -69,7 +106,7 @@ function sessionSecret() {
 app.post("/api/v1/auth/register", authLimit, async (request, reply) => {
   const parsed = registerBody.safeParse(request.body);
   if (!parsed.success) {
-    return reply.code(400).send({ error: "invalid", message: "Dados de registo inválidos." });
+    return reply.code(400).send({ error: "invalid", message: registerErrorMessage(parsed.error) });
   }
   try {
     const user = await registerAccount(parsed.data);
@@ -106,6 +143,65 @@ app.get("/api/v1/auth/me", { preHandler: requireUser }, async (request) => {
 
 app.post("/api/v1/auth/logout", async (_request, reply) => {
   return reply.code(204).send();
+});
+
+app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
+  const parsed = forgotBody.safeParse(request.body);
+  if (parsed.success) {
+    const accountId = await findAccountIdByEmail(parsed.data.email);
+    if (accountId) {
+      const token = createResetToken();
+      const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+      await storeResetToken(accountId, hashResetToken(token), expiresAt);
+      await deliverResetLink(parsed.data.email, resetPasswordUrl(token), request.log);
+    }
+  }
+  return reply.code(200).send({ message: GENERIC_FORGOT_MESSAGE });
+});
+
+app.post("/api/v1/auth/reset-password", authLimit, async (request, reply) => {
+  const parsed = resetBody.safeParse(request.body);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    const message =
+      field === "password"
+        ? "A palavra-passe tem de ter pelo menos 10 caracteres."
+        : "Este pedido de redefinição é inválido ou já expirou.";
+    return reply.code(400).send({ error: "invalid", message });
+  }
+  const updated = await consumeResetToken(parsed.data.token, parsed.data.password);
+  if (!updated) {
+    return reply.code(400).send({
+      error: "invalid",
+      message: "Este pedido de redefinição é inválido ou já expirou.",
+    });
+  }
+  return { message: "Palavra-passe atualizada. Já pode entrar com a nova palavra-passe." };
+});
+
+app.post("/api/v1/auth/change-password", { preHandler: requireUser }, async (request, reply) => {
+  const parsed = changePasswordBody.safeParse(request.body);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    const message =
+      field === "newPassword"
+        ? "A nova palavra-passe tem de ter pelo menos 10 caracteres."
+        : "Indique a palavra-passe atual e a nova palavra-passe.";
+    return reply.code(400).send({ error: "invalid", message });
+  }
+  const user = request.authUser!;
+  const currentHash = await readPasswordHash(user.id);
+  const matches = currentHash
+    ? await verifyPassword(parsed.data.currentPassword, currentHash)
+    : false;
+  if (!matches) {
+    return reply.code(400).send({
+      error: "invalid",
+      message: "A palavra-passe atual está incorreta.",
+    });
+  }
+  await updatePasswordHash(user.id, await hashPassword(parsed.data.newPassword));
+  return { message: "Palavra-passe atualizada." };
 });
 
 app.get("/api/v1/users", { preHandler: requireUser }, async (request, reply) => {

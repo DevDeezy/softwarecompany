@@ -1,27 +1,38 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Mark } from "@/components/mark"
 import { ShellFallback } from "@/components/shell/fallback"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ApiError, isRemoteEnabled, loginAccount, registerAccount } from "@/lib/remote-api"
+import {
+  ApiError,
+  forgotPassword,
+  isRemoteEnabled,
+  loginAccount,
+  registerAccount,
+} from "@/lib/remote-api"
 import { storeSession } from "@/lib/session"
 import { useWorkspace } from "@/lib/workspace"
-import { useEffect } from "react"
+
+type Mode = "login" | "register" | "forgot"
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function LoginScreen() {
   const { ready, user } = useWorkspace()
   const router = useRouter()
   const remote = isRemoteEnabled()
-  const [mode, setMode] = useState<"login" | "register">("login")
+  const [mode, setMode] = useState<Mode>("login")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
   const [name, setName] = useState("")
   const [companyName, setCompanyName] = useState("")
   const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
@@ -30,20 +41,60 @@ export function LoginScreen() {
 
   if (!ready || user) return <ShellFallback />
 
+  function switchMode(next: Mode) {
+    setMode(next)
+    setError("")
+    setNotice("")
+    setPassword("")
+    setConfirmPassword("")
+  }
+
   async function submit() {
     setError("")
+    setNotice("")
     if (!remote) return
+    const trimmedEmail = email.trim()
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError("Indique um email válido.")
+      return
+    }
+    if (mode === "forgot") {
+      setPending(true)
+      try {
+        const result = await forgotPassword(trimmedEmail)
+        setNotice(result.message)
+      } catch (caught) {
+        setError(caught instanceof ApiError ? caught.message : "Não foi possível pedir a redefinição.")
+      } finally {
+        setPending(false)
+      }
+      return
+    }
+    if (mode === "register") {
+      if (name.trim().length < 2) {
+        setError("O nome tem de ter pelo menos 2 caracteres.")
+        return
+      }
+      if (companyName.trim().length < 2) {
+        setError("O nome da empresa tem de ter pelo menos 2 caracteres.")
+        return
+      }
+    }
     if (password.length < 10) {
       setError("A palavra-passe tem de ter pelo menos 10 caracteres.")
+      return
+    }
+    if (mode === "register" && password !== confirmPassword) {
+      setError("A confirmação da palavra-passe não coincide.")
       return
     }
     setPending(true)
     try {
       const session =
         mode === "login"
-          ? await loginAccount(email.trim(), password)
+          ? await loginAccount(trimmedEmail, password)
           : await registerAccount({
-              email: email.trim(),
+              email: trimmedEmail,
               password,
               name: name.trim(),
               companyName: companyName.trim(),
@@ -51,11 +102,23 @@ export function LoginScreen() {
       storeSession(session.token, session.user)
       router.push("/painel")
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Não foi possível entrar.")
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : mode === "login"
+            ? "Não foi possível entrar."
+            : "Não foi possível criar a conta.",
+      )
     } finally {
       setPending(false)
     }
   }
+
+  const eyebrow = mode === "login" ? "Entrar" : mode === "register" ? "Criar conta" : "Palavra-passe"
+  const title =
+    mode === "login" ? "A sua conta" : mode === "register" ? "Registar a empresa" : "Esqueci-me da palavra-passe"
+  const submitLabel =
+    pending ? "A aguardar…" : mode === "login" ? "Entrar" : mode === "register" ? "Criar conta" : "Enviar instruções"
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.15fr_0.85fr]">
@@ -127,12 +190,20 @@ export function LoginScreen() {
             </>
           ) : (
             <>
-              <p className="text-xs font-medium tracking-[0.16em] text-copper uppercase">
-                {mode === "login" ? "Entrar" : "Criar conta"}
-              </p>
-              <h2 className="font-heading mt-2 text-3xl tracking-tight">
-                {mode === "login" ? "A sua conta" : "Registar a empresa"}
-              </h2>
+              <p className="text-xs font-medium tracking-[0.16em] text-copper uppercase">{eyebrow}</p>
+              <h2 className="font-heading mt-2 text-3xl tracking-tight">{title}</h2>
+              {mode === "forgot" ? (
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                  Indique o email da conta. Se existir, enviamos um endereço para escolher uma
+                  nova palavra-passe.
+                </p>
+              ) : null}
+              {mode === "register" ? (
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                  A primeira conta da empresa fica como administrador. A palavra-passe tem de
+                  ter pelo menos 10 caracteres.
+                </p>
+              ) : null}
               <form
                 className="mt-6 flex flex-col gap-3"
                 onSubmit={(event) => {
@@ -158,28 +229,67 @@ export function LoginScreen() {
                   onChange={setEmail}
                   autoComplete="email"
                 />
-                <Field
-                  label="Palavra-passe"
-                  type="password"
-                  value={password}
-                  onChange={setPassword}
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
-                />
+                {mode !== "forgot" ? (
+                  <Field
+                    label="Palavra-passe"
+                    type="password"
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  />
+                ) : null}
+                {mode === "register" ? (
+                  <Field
+                    label="Confirmar palavra-passe"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    autoComplete="new-password"
+                  />
+                ) : null}
                 {error ? <p className="text-sm text-destructive">{error}</p> : null}
+                {notice ? <p className="text-sm text-success">{notice}</p> : null}
                 <Button className="mt-2 h-10 w-full" type="submit" disabled={pending}>
-                  {pending ? "A aguardar…" : mode === "login" ? "Entrar" : "Criar conta"}
+                  {submitLabel}
                 </Button>
               </form>
-              <button
-                type="button"
-                className="mt-4 text-sm text-muted-foreground underline-offset-4 hover:underline"
-                onClick={() => {
-                  setMode(mode === "login" ? "register" : "login")
-                  setError("")
-                }}
-              >
-                {mode === "login" ? "Ainda não tenho conta" : "Já tenho conta"}
-              </button>
+              <div className="mt-4 flex flex-col items-start gap-2">
+                {mode === "login" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                      onClick={() => switchMode("register")}
+                    >
+                      Criar conta
+                    </button>
+                    <button
+                      type="button"
+                      className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+                      onClick={() => switchMode("forgot")}
+                    >
+                      Esqueci-me da palavra-passe
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+                    onClick={() => switchMode("login")}
+                  >
+                    Já tenho conta
+                  </button>
+                )}
+                {mode === "forgot" ? (
+                  <button
+                    type="button"
+                    className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                    onClick={() => switchMode("register")}
+                  >
+                    Criar conta
+                  </button>
+                ) : null}
+              </div>
             </>
           )}
         </div>
@@ -201,10 +311,14 @@ function Field({
   type?: string
   autoComplete?: string
 }) {
+  const id = label.toLowerCase().replace(/\s+/g, "-")
   return (
     <div className="flex flex-col gap-1.5">
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
       <Input
+        id={id}
         type={type}
         value={value}
         autoComplete={autoComplete}

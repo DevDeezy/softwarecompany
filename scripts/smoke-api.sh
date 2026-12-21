@@ -29,6 +29,56 @@ echo "login"
 curl -fsS -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"senha-segura-10\"}" >/dev/null
 
+echo "register validation"
+code="$(curl -s -o /tmp/portico-register.json -w '%{http_code}' -X POST "$BASE/api/v1/auth/register" -H 'content-type: application/json' \
+  -d "{\"email\":\"bad\",\"password\":\"short\",\"name\":\"A\",\"companyName\":\"B\"}")"
+test "$code" = "400"
+python3 -c 'import json; body=json.load(open("/tmp/portico-register.json")); assert body["message"]'
+
+echo "forgot password unknown email"
+code="$(curl -s -o /tmp/portico-forgot.json -w '%{http_code}' -X POST "$BASE/api/v1/auth/forgot-password" -H 'content-type: application/json' \
+  -d '{"email":"nobody-'"$STAMP"'@example.com"}')"
+test "$code" = "200"
+python3 -c 'import json; body=json.load(open("/tmp/portico-forgot.json")); assert "Se existir uma conta" in body["message"]; assert "token" not in body'
+
+echo "forgot password known email"
+code="$(curl -s -o /tmp/portico-forgot-known.json -w '%{http_code}' -X POST "$BASE/api/v1/auth/forgot-password" -H 'content-type: application/json' \
+  -d "{\"email\":\"$EMAIL\"}")"
+test "$code" = "200"
+python3 -c 'import json; body=json.load(open("/tmp/portico-forgot-known.json")); assert "Se existir uma conta" in body["message"]; assert "token" not in json.dumps(body)'
+
+if [ -f /tmp/api.log ]; then
+  RESET_TOKEN="$(python3 - <<'PY'
+import re
+text=open("/tmp/api.log").read()
+matches=re.findall(r"redefinir-palavra-passe/\?token=([0-9a-f]+)", text)
+print(matches[-1] if matches else "")
+PY
+)"
+  if [ -n "$RESET_TOKEN" ]; then
+    echo "reset password"
+    curl -fsS -X POST "$BASE/api/v1/auth/reset-password" -H 'content-type: application/json' \
+      -d "{\"token\":\"$RESET_TOKEN\",\"password\":\"senha-nova-10\"}" >/dev/null
+    echo "login after reset"
+    TOKEN="$(curl -fsS -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
+      -d "{\"email\":\"$EMAIL\",\"password\":\"senha-nova-10\"}" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+    AUTH=(-H "authorization: Bearer $TOKEN")
+    echo "reuse reset token"
+    code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/reset-password" -H 'content-type: application/json' \
+      -d "{\"token\":\"$RESET_TOKEN\",\"password\":\"outra-senha-10\"}")"
+    test "$code" = "400"
+    echo "change password"
+    curl -fsS -X POST "$BASE/api/v1/auth/change-password" "${AUTH[@]}" -H 'content-type: application/json' \
+      -d '{"currentPassword":"senha-nova-10","newPassword":"senha-final-10"}' >/dev/null
+    echo "login after change"
+    TOKEN="$(curl -fsS -X POST "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
+      -d "{\"email\":\"$EMAIL\",\"password\":\"senha-final-10\"}" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+    AUTH=(-H "authorization: Bearer $TOKEN")
+  fi
+fi
+
 echo "me"
 curl -fsS "$BASE/api/v1/auth/me" "${AUTH[@]}" | python3 -c 'import json,sys; assert json.load(sys.stdin)["user"]["role"]=="admin"'
 

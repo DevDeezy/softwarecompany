@@ -164,6 +164,7 @@ The sign-in is the same passwordless profile picker as the front end. Anyone who
 | `companies` | Contracting firms using Pórtico. |
 | `subscriptions` | The company's current plan. |
 | `users` | People, with role `admin`, `gestor`, or `colaborador`. |
+| `password_reset_tokens` | One-hour password reset tokens. Only the SHA-256 hash is stored. |
 | `company_qualifications` | Alvará subcategory and class held by a company. |
 | `tenders` | Normalised anúncios. Unique on `(source, external_id)`. |
 | `tender_alvara_requirements` | Required or inferred alvará subcategory. |
@@ -197,8 +198,9 @@ The legacy `http://www.base.gov.pt/base2/rest/anuncios` endpoint is not used.
 `http://127.0.0.1:8080/api/v1`
 
 - `GET /health`
-- `GET /users` (public, so the profile picker can list the six people)
-- `POST /auth/select-profile` `{ "userId" }` → user + JWT
+- `POST /auth/register`, `POST /auth/login`, `GET /auth/me`
+- `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/change-password`
+- `GET /users` (admin)
 - `GET /me`
 - `GET /tenders` and `GET /tenders/:id` (Bearer token)
 - `GET|POST /proposals`, `GET|PATCH|DELETE /proposals/:id`
