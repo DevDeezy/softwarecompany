@@ -6,11 +6,11 @@ import { toast } from "sonner"
 import { PageHeader, StatusPill, UpgradeNote } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { PROPOSAL_SECTIONS } from "@/lib/draft"
+import { buildDraftSections, PROPOSAL_SECTIONS } from "@/lib/draft"
 import { formatEUR } from "@/lib/format"
 import { proposalPath } from "@/lib/paths"
 import { tenderStatus } from "@/lib/queries"
-import { fetchRemoteTender, fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
+import { ApiError, createProposalApi, fetchCompany, fetchProposals, fetchRemoteTender, fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import type { Tender } from "@/lib/types"
 import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
@@ -18,7 +18,8 @@ import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
 export function ProposalCreate() {
   const router = useRouter()
   const initialTenderId = useSearchParams().get("concurso") ?? ""
-  const { can, createProposal, proposals } = useWorkspace()
+  const { can } = useWorkspace()
+  const [existingCount, setExistingCount] = useState(0)
   const [q, setQ] = useState("")
   const [debounced, setDebounced] = useState("")
   const [rows, setRows] = useState<Tender[]>([])
@@ -63,7 +64,13 @@ export function ProposalCreate() {
   }, [initialTenderId])
 
   const tender = rows.find((item) => item.id === tenderId) ?? (picked?.id === tenderId ? picked : null)
-  const existing = proposals.filter((item) => item.tenderId === tenderId)
+
+  useEffect(() => {
+    if (!tenderId) return
+    fetchProposals()
+      .then((body) => setExistingCount(body.data.filter((item) => item.tenderId === tenderId).length))
+      .catch(() => setExistingCount(0))
+  }, [tenderId])
 
   if (!isRemoteEnabled()) {
     return (
@@ -134,19 +141,29 @@ export function ProposalCreate() {
               <li key={section.id}>{section.title}</li>
             ))}
           </ul>
-          {existing.length > 0 ? (
+          {existingCount > 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">Já existe um rascunho para este concurso. Pode gerar outro.</p>
           ) : null}
           <Button
             className="mt-4 h-10"
             onClick={() => {
-              const id = createProposal(tender)
-              if (!id) {
-                toast.error("Não foi possível gerar o rascunho.")
+              const uuid = /^[0-9a-f-]{36}$/i.test(tender.id) ? tender.id : ""
+              if (!uuid) {
+                toast.error("Este concurso não tem identificador para gravar a proposta.")
                 return
               }
-              toast.success("Rascunho criado. Pode editá-lo a seguir.")
-              router.push(proposalPath(id))
+              fetchCompany()
+                .then((company) => createProposalApi({
+                  tenderId: uuid,
+                  title: `Proposta — ${tender.title}`,
+                  sections: buildDraftSections(tender, company.company),
+                  note: "Rascunho criado a partir do anúncio.",
+                }))
+                .then((body) => {
+                  toast.success("Rascunho criado. Pode editá-lo a seguir.")
+                  router.push(proposalPath(body.proposal.id))
+                })
+                .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível gerar o rascunho."))
             }}
           >
             Gerar rascunho

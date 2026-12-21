@@ -12,21 +12,52 @@ import { formatDateTime } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
 import { coverageFor } from "@/lib/queries"
-import { fetchRemoteTender } from "@/lib/remote-api"
+import { ApiError, fetchProposal, fetchRemoteTender, patchProposal } from "@/lib/remote-api"
 import type { Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import type { SectionId } from "@/lib/types"
 
 export function ProposalEditor({ id }: { id: string }) {
-  const {
-    proposals,
-    can,
-    saveProposalVersion,
-    restoreProposalVersion,
-    setProposalStatus,
-  } = useWorkspace()
-  const proposal = proposals.find((item) => item.id === id)
+  const { can } = useWorkspace()
+  const [remote, setRemote] = useState<Awaited<ReturnType<typeof fetchProposal>>["proposal"] | null>(null)
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    fetchProposal(id)
+      .then((body) => {
+        if (!cancelled) setRemote(body.proposal)
+      })
+      .catch(() => {
+        if (!cancelled) setMissing(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+  const proposal = remote
+    ? {
+        id: remote.id,
+        title: remote.title,
+        status: remote.status,
+        tenderId: remote.tenderId,
+        versions: remote.versions.map((version) => ({
+          id: version.id,
+          number: version.versionNumber,
+          createdAt: version.createdAt,
+          author: version.author || "Conta",
+          note: version.note || "",
+          sections: {
+            identificacao: version.sections.identificacao ?? "",
+            preco: version.sections.preco ?? "",
+            memoria: version.sections.memoria ?? "",
+            meios: version.sections.meios ?? "",
+            seguranca: version.sections.seguranca ?? "",
+            declaracoes: version.sections.declaracoes ?? "",
+          },
+        })),
+      }
+    : null
   const latest = proposal?.versions[proposal.versions.length - 1]
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [note, setNote] = useState("")
@@ -53,9 +84,9 @@ export function ProposalEditor({ id }: { id: string }) {
   if (!proposal || !latest) {
     return (
       <div className="mx-auto max-w-xl">
-        <h1 className="font-heading text-3xl">Proposta não encontrada</h1>
+        <h1 className="font-heading text-3xl">{missing ? "Proposta não encontrada" : "A carregar…"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Este rascunho não está na demonstração deste browser.
+          {missing ? "Esta proposta não está nesta conta." : "A ler a proposta guardada."}
         </p>
         <Link href="/propostas" className="mt-4 inline-block text-sm underline">
           Voltar às propostas
@@ -167,9 +198,13 @@ export function ProposalEditor({ id }: { id: string }) {
                 className="shrink-0"
                 onClick={() => {
                   if (!buffer) return
-                  saveProposalVersion(proposal.id, buffer, note)
-                  setNote("")
-                  toast.success("Nova versão guardada na demonstração.")
+                  patchProposal(proposal.id, { sections: buffer, note: note || "Versão guardada." })
+                    .then((body) => {
+                      setRemote(body.proposal)
+                      setNote("")
+                      toast.success("Nova versão guardada.")
+                    })
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
                 }}
               >
                 Guardar versão
@@ -179,35 +214,20 @@ export function ProposalEditor({ id }: { id: string }) {
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
               variant="outline"
-              disabled={!can("exportacao") || proposal.status === "submetida" && !can("exportacao")}
-              onClick={() => {
-                if (!can("exportacao")) {
-                  toast.error("A exportação começa no plano Plus.")
-                  return
-                }
-                toast.info("Exportação simulada. A Fase 1 não gera PDF.")
-              }}
+              onClick={() => downloadProposal(proposal.title, sections)}
             >
-              Exportar PDF
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (!can("exportacao")) {
-                  toast.error("A exportação começa no plano Plus.")
-                  return
-                }
-                toast.info("Exportação simulada. A Fase 1 não gera Word.")
-              }}
-            >
-              Exportar Word
+              Descarregar texto
             </Button>
             {can("propostas") && proposal.status !== "submetida" ? (
               <Button
                 variant="ghost"
                 onClick={() => {
-                  setProposalStatus(proposal.id, "submetida")
-                  toast.success("Marcada como submetida. Continua a ser uma simulação.")
+                  patchProposal(proposal.id, { status: "submetida" })
+                    .then((body) => {
+                      setRemote(body.proposal)
+                      toast.success("Marcada como submetida.")
+                    })
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
                 }}
               >
                 Marcar como submetida
@@ -216,7 +236,11 @@ export function ProposalEditor({ id }: { id: string }) {
             {can("propostas") && proposal.status === "submetida" ? (
               <Button
                 variant="ghost"
-                onClick={() => setProposalStatus(proposal.id, "em-revisao")}
+                onClick={() => {
+                  patchProposal(proposal.id, { status: "em-revisao" })
+                    .then((body) => setRemote(body.proposal))
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
+                }}
               >
                 Reabrir
               </Button>
@@ -253,8 +277,15 @@ export function ProposalEditor({ id }: { id: string }) {
               className="mt-3 w-full"
               variant="outline"
               onClick={() => {
-                restoreProposalVersion(proposal.id, viewing.id)
-                toast.success(`Versão ${viewing.number} restaurada como nova versão.`)
+                patchProposal(proposal.id, {
+                  sections: viewing.sections,
+                  note: `Restaurada a partir da versão ${viewing.number}.`,
+                })
+                  .then((body) => {
+                    setRemote(body.proposal)
+                    toast.success(`Versão ${viewing.number} restaurada como nova versão.`)
+                  })
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível restaurar."))
               }}
             >
               Restaurar como nova versão
@@ -264,6 +295,17 @@ export function ProposalEditor({ id }: { id: string }) {
       </div>
     </div>
   )
+}
+
+function downloadProposal(title: string, sections: Record<SectionId, string>) {
+  const text = PROPOSAL_SECTIONS.map((section) => `${section.title}\n${sections[section.id] ?? ""}`).join("\n\n")
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = `${title.replace(/[^\w.-]+/g, "-").slice(0, 80) || "proposta"}.txt`
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 function safeCover(tender: Tender) {

@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { PageHeader, StatusPill, UpgradeNote } from "@/components/common"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -12,18 +12,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { formatDate, formatDateShort } from "@/lib/format"
+import { Input } from "@/components/ui/input"
+import { formatDateShort } from "@/lib/format"
 import { DOC_TONE_LABEL, toneForDoc } from "@/lib/labels"
 import { withBasePath } from "@/lib/base-path"
+import { documentTone, sharePath } from "@/lib/queries"
 import {
-  sharePath,
-  subDocumentTone,
-  SUBCONTRACTORS,
-  vaultWithTone,
-} from "@/lib/queries"
+  ApiError,
+  createShareLink,
+  createSubcontractor,
+  createVaultDocument,
+  deleteVaultDocument,
+  fetchSubcontractors,
+  fetchVaultDocuments,
+  isRemoteEnabled,
+  requestSubcontractorDocuments,
+  type SubcontractorRow,
+  type VaultDocumentRow,
+} from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
-import { COMPANY } from "@/mock/company"
-import { cn } from "@/lib/utils"
 import type { DocTone } from "@/lib/types"
 import Link from "next/link"
 
@@ -34,42 +41,85 @@ const FILTERS: { id: "todos" | DocTone; label: string }[] = [
   { id: "expirado", label: "Expirados" },
 ]
 
+const GROUP_LABEL: Record<string, string> = {
+  alvara: "Alvará",
+  seguros: "Seguros",
+  fiscal: "Fiscal",
+  qualidade: "Qualidade",
+  seguranca: "Segurança",
+  outro: "Outro",
+}
+
 export function VaultView() {
-  const { can, subRequests, requestSubDocument } = useWorkspace()
+  const { can, user } = useWorkspace()
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("todos")
   const [shareOpen, setShareOpen] = useState(false)
-  const documents = vaultWithTone()
-  const visible = documents.filter((item) => filter === "todos" || item.tone === filter)
+  const [token, setToken] = useState("")
+  const [documents, setDocuments] = useState<VaultDocumentRow[]>([])
+  const [subs, setSubs] = useState<SubcontractorRow[]>([])
+  const [name, setName] = useState("")
+  const [group, setGroup] = useState("outro")
+  const [expiresAt, setExpiresAt] = useState("")
+  const [subName, setSubName] = useState("")
+
+  function reload() {
+    return Promise.all([fetchVaultDocuments(), fetchSubcontractors()]).then(([docs, people]) => {
+      setDocuments(docs.data)
+      setSubs(people.data)
+    })
+  }
+
+  useEffect(() => {
+    if (!isRemoteEnabled()) return
+    reload().catch(() => {
+      setDocuments([])
+      setSubs([])
+    })
+  }, [])
+
+  const rows = documents.map((document) => ({
+    document,
+    tone: documentTone({
+      expiresAt: document.expiresAt,
+      indefinite: document.indefinite,
+    }),
+  }))
+  const visible = rows.filter((item) => filter === "todos" || item.tone === filter)
   const counts = {
-    valido: documents.filter((item) => item.tone === "valido").length,
-    "a-expirar": documents.filter((item) => item.tone === "a-expirar").length,
-    expirado: documents.filter((item) => item.tone === "expirado").length,
+    valido: rows.filter((item) => item.tone === "valido").length,
+    "a-expirar": rows.filter((item) => item.tone === "a-expirar").length,
+    expirado: rows.filter((item) => item.tone === "expirado").length,
   }
 
   async function copyLink() {
-    const url = `${window.location.origin}${withBasePath(sharePath())}`
+    if (!token) return
+    const url = `${window.location.origin}${withBasePath(sharePath(token))}`
     try {
       await navigator.clipboard.writeText(url)
-      toast.success("Ligação copiada. Não expira nesta demonstração.")
+      toast.success("Ligação copiada.")
     } catch {
-      toast.error("Não foi possível copiar. Abra a ligação e copie o endereço.")
+      toast.error("Não foi possível copiar. Selecione o endereço e copie-o.")
     }
   }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <PageHeader
-        eyebrow="Habilitação"
+        eyebrow={user?.email ?? "Conta"}
         title="Cofre de conformidade"
-        description={`Documentos da ${COMPANY.name}. As validades estão calculadas face a 1 de dezembro de 2026.`}
+        description="Documentos gravados nesta conta. As validades são calculadas com a data de hoje."
         actions={
-          can("partilha") ? (
-            <Button onClick={() => setShareOpen(true)}>Partilhar dossiê</Button>
-          ) : (
-            <Button variant="outline" onClick={() => setShareOpen(true)}>
-              Partilhar dossiê
-            </Button>
-          )
+          <Button
+            onClick={() => {
+              setShareOpen(true)
+              if (!can("partilha")) return
+              createShareLink()
+                .then((body) => setToken(body.token))
+                .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível criar a ligação."))
+            }}
+          >
+            Partilhar dossiê
+          </Button>
         }
       />
 
@@ -79,41 +129,63 @@ export function VaultView() {
         <Count label="Expirados" value={counts.expirado} />
       </section>
 
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          createVaultDocument({ name, group, expiresAt: expiresAt || undefined, indefinite: !expiresAt })
+            .then(() => {
+              setName("")
+              setExpiresAt("")
+              return reload()
+            })
+            .then(() => toast.success("Documento guardado."))
+            .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
+        }}
+      >
+        <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome do documento" required className="h-9 max-w-xs" />
+        <Input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="alvara, seguros, fiscal, qualidade, seguranca, outro" className="h-9 max-w-xs" />
+        <Input value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} type="date" className="h-9 w-40" />
+        <Button type="submit" variant="outline">Adicionar documento</Button>
+      </form>
+
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((item) => (
-          <Button
-            key={item.id}
-            size="sm"
-            variant={filter === item.id ? "default" : "outline"}
-            onClick={() => setFilter(item.id)}
-          >
+          <Button key={item.id} size="sm" variant={filter === item.id ? "default" : "outline"} onClick={() => setFilter(item.id)}>
             {item.label}
           </Button>
         ))}
       </div>
 
       <div className="flex flex-col gap-2">
+        {visible.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Ainda não há documentos neste filtro.</p>
+        ) : null}
         {visible.map(({ document, tone }) => (
-          <article
-            key={document.id}
-            className="grid gap-2 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10 sm:grid-cols-[minmax(0,1.4fr)_auto] sm:items-center"
-          >
+          <article key={document.id} className="grid gap-2 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10 sm:grid-cols-[minmax(0,1.4fr)_auto] sm:items-center">
             <div>
-              <p className="text-xs text-muted-foreground">{document.group}</p>
+              <p className="text-xs text-muted-foreground">{GROUP_LABEL[document.group] ?? document.group}</p>
               <h2 className="text-sm font-medium">{document.name}</h2>
               <p className="text-xs text-muted-foreground">
-                {document.issuer} · {document.reference}
-                {document.expiresAt
-                  ? ` · validade ${formatDateShort(document.expiresAt)}`
-                  : " · validade indeterminada"}
+                {document.issuer || "Sem emissor"}
+                {document.reference ? ` · ${document.reference}` : ""}
+                {document.expiresAt ? ` · validade ${formatDateShort(document.expiresAt)}` : " · sem data de validade"}
               </p>
-              {document.note ? (
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  {document.note}
-                </p>
-              ) : null}
             </div>
-            <StatusPill tone={toneForDoc(tone)}>{DOC_TONE_LABEL[tone]}</StatusPill>
+            <div className="flex items-center gap-2">
+              <StatusPill tone={toneForDoc(tone)}>{DOC_TONE_LABEL[tone]}</StatusPill>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  deleteVaultDocument(document.id)
+                    .then(reload)
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível apagar."))
+                }}
+              >
+                Apagar
+              </Button>
+            </div>
           </article>
         ))}
       </div>
@@ -122,75 +194,70 @@ export function VaultView() {
         <div>
           <h2 className="font-heading text-2xl">Subempreiteiros</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Recolha simulada de alvarás, seguros e certidões de quem entra na
-            proposta. Não parte nenhum pedido real.
+            Os pedidos ficam registados na conta. O envio por email não está configurado.
           </p>
         </div>
         {can("subempreiteiros") ? (
-          <div className="grid gap-3 lg:grid-cols-3">
-            {SUBCONTRACTORS.map((sub) => {
-              const missing = sub.documents.filter(
-                (document) =>
-                  subDocumentTone(document, subRequests) === "em-falta" ||
-                  subDocumentTone(document, subRequests) === "expirado",
-              )
-              return (
-                <article
-                  key={sub.id}
-                  className="flex flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10"
-                >
+          <>
+            <form
+              className="flex flex-wrap gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                createSubcontractor({ name: subName, documents: ["Alvará", "Seguro de acidentes de trabalho"] })
+                  .then((body) => {
+                    setSubs(body.data)
+                    setSubName("")
+                    toast.success("Subempreiteiro guardado.")
+                  })
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
+              }}
+            >
+              <Input value={subName} onChange={(event) => setSubName(event.target.value)} placeholder="Nome" required className="h-9 max-w-xs" />
+              <Button type="submit" variant="outline">Adicionar</Button>
+            </form>
+            {subs.length === 0 ? <p className="text-sm text-muted-foreground">Ainda não há subempreiteiros.</p> : null}
+            <div className="grid gap-3 lg:grid-cols-3">
+              {subs.map((sub) => (
+                <article key={sub.id} className="flex flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
                   <div>
                     <h3 className="font-medium">{sub.name}</h3>
                     <p className="text-xs text-muted-foreground">
-                      NIPC {sub.nipc} · {sub.specialty}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {sub.contact} · {sub.email}
+                      {sub.nipc ? `NIPC ${sub.nipc}` : "Sem NIPC"}
+                      {sub.specialty ? ` · ${sub.specialty}` : ""}
                     </p>
                   </div>
                   <ul className="flex flex-col gap-2">
                     {sub.documents.map((document) => {
-                      const tone = subDocumentTone(document, subRequests)
+                      const tone = document.requestedAt
+                        ? "pedido"
+                        : documentTone({ expiresAt: document.expiresAt, missing: document.missing })
                       return (
                         <li key={document.id} className="flex items-start justify-between gap-2">
-                          <span className="text-sm">
-                            {document.name}
-                            {document.expiresAt ? (
-                              <span className="block text-xs text-muted-foreground">
-                                {formatDate(document.expiresAt)}
-                              </span>
-                            ) : null}
-                          </span>
-                          <StatusPill tone={toneForDoc(tone)}>
-                            {DOC_TONE_LABEL[tone]}
-                          </StatusPill>
+                          <span className="text-sm">{document.name}</span>
+                          <StatusPill tone={toneForDoc(tone)}>{DOC_TONE_LABEL[tone]}</StatusPill>
                         </li>
                       )
                     })}
                   </ul>
                   <Button
                     variant="outline"
-                    disabled={missing.length === 0}
                     onClick={() => {
-                      missing.forEach((document) => requestSubDocument(document.id))
-                      toast.success(
-                        "Pedido simulado. Não foi enviado email nem mensagem.",
-                      )
+                      requestSubcontractorDocuments(sub.id)
+                        .then((body) => {
+                          setSubs(body.data)
+                          toast.success(body.message)
+                        })
+                        .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível registar o pedido."))
                     }}
                   >
-                    {missing.length === 0
-                      ? "Nada a pedir"
-                      : "Pedir documentos em falta"}
+                    Registar pedido
                   </Button>
                 </article>
-              )
-            })}
-          </div>
+              ))}
+            </div>
+          </>
         ) : (
-          <UpgradeNote minPlan="full">
-            A recolha junto de subempreiteiros está no plano Full. Os nomes da
-            cadeia de demonstração ficam visíveis ao mudar o plano.
-          </UpgradeNote>
+          <UpgradeNote minPlan="full">A recolha junto de subempreiteiros está no plano Full.</UpgradeNote>
         )}
       </section>
 
@@ -200,45 +267,26 @@ export function VaultView() {
             <DialogTitle>Dossiê de habilitação</DialogTitle>
             <DialogDescription>
               {can("partilha")
-                ? "A ligação abre uma página de leitura, sem entrada na conta. Nesta fase não expira e não regista quem a abriu."
+                ? "A ligação abre os documentos ainda válidos desta conta. Não inclui documentos já expirados."
                 : "A partilha do dossiê começa no plano Plus."}
             </DialogDescription>
           </DialogHeader>
-          {can("partilha") ? (
-            <>
-              <p className="rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
-                {withBasePath(sharePath())}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Inclui o alvará, os seguros, as certidões fiscais e os ISO que
-                ainda servem para uma proposta. O comprovativo do IMPIC já
-                expirado fica de fora do pacote.
-              </p>
-            </>
-          ) : (
-            <UpgradeNote minPlan="plus">
-              Um gestor ou administrador no plano Plus gera a ligação de
-              partilha.
-            </UpgradeNote>
-          )}
+          {can("partilha") && token ? (
+            <p className="rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
+              {withBasePath(sharePath(token))}
+            </p>
+          ) : null}
+          {!can("partilha") ? (
+            <UpgradeNote minPlan="plus">Um gestor ou administrador no plano Plus gera a ligação.</UpgradeNote>
+          ) : null}
           <DialogFooter>
-            {can("partilha") ? (
+            {can("partilha") && token ? (
               <>
-                <Button variant="outline" onClick={copyLink}>
-                  Copiar ligação
-                </Button>
-                <Link
-                  href={sharePath()}
-                  className={cn(buttonVariants())}
-                  target="_blank"
-                >
-                  Abrir página
-                </Link>
+                <Button variant="outline" onClick={() => void copyLink()}>Copiar ligação</Button>
+                <Link href={sharePath(token)} className="text-sm underline" target="_blank">Abrir página</Link>
               </>
             ) : (
-              <Button variant="outline" onClick={() => setShareOpen(false)}>
-                Fechar
-              </Button>
+              <Button variant="outline" onClick={() => setShareOpen(false)}>Fechar</Button>
             )}
           </DialogFooter>
         </DialogContent>

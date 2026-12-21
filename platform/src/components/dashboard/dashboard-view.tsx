@@ -19,48 +19,25 @@ import {
   tenderStatus,
   vaultWithTone,
 } from "@/lib/queries"
-import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
+import { fetchDashboard, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
-import { COMPANY } from "@/mock/company"
-import type { Tender } from "@/lib/types"
 import { ROLE_LABELS } from "@/mock/taxonomy"
 
+type Dash = Awaited<ReturnType<typeof fetchDashboard>>
+
 export function DashboardView() {
-  const { user, plan, proposals } = useWorkspace()
-  const [openRows, setOpenRows] = useState<Tender[]>([])
-  const [openTotal, setOpenTotal] = useState(0)
-  const [soon, setSoon] = useState<Tender[]>([])
-  const [soonTotal, setSoonTotal] = useState(0)
+  const { user, plan } = useWorkspace()
+  const [dash, setDash] = useState<Dash | null>(null)
 
   useEffect(() => {
     if (!isRemoteEnabled()) return
-    const until = new Date()
-    until.setUTCDate(until.getUTCDate() + 14)
-    const deadlineTo = until.toISOString().slice(0, 10)
     let cancelled = false
-    fetchRemoteTenders({ status: "open", sort: "deadline-asc", limit: 5 })
-      .then((page) => {
-        if (cancelled) return
-        setOpenRows(page.data)
-        setOpenTotal(page.total)
+    fetchDashboard()
+      .then((body) => {
+        if (!cancelled) setDash(body)
       })
       .catch(() => {
-        if (!cancelled) {
-          setOpenRows([])
-          setOpenTotal(0)
-        }
-      })
-    fetchRemoteTenders({ status: "open", sort: "deadline-asc", deadlineTo, limit: 5 })
-      .then((page) => {
-        if (cancelled) return
-        setSoon(page.data.filter((tender) => tender.deadline))
-        setSoonTotal(page.total)
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSoon([])
-          setSoonTotal(0)
-        }
+        if (!cancelled) setDash(null)
       })
     return () => {
       cancelled = true
@@ -68,20 +45,30 @@ export function DashboardView() {
   }, [])
 
   if (!user) return null
-  const expiring = expiringDocuments(30)
-  const expired = expiredDocuments()
-  const vault = vaultWithTone()
-  const validCount = vault.filter((item) => item.tone === "valido").length
-  const activeProposals = proposals.filter((item) => item.status !== "submetida")
+  const expiring = dash?.documents.filter((document) => {
+    if (!document.expiresAt || document.indefinite) return false
+    const days = daysUntil(document.expiresAt)
+    return days >= 0 && days <= 30
+  }) ?? []
+  const expired = dash?.documents.filter((document) => {
+    if (!document.expiresAt || document.indefinite) return false
+    return daysUntil(document.expiresAt) < 0
+  }) ?? []
+  const validCount = dash?.validDocuments ?? 0
+  const activeProposals = dash?.activeProposals ?? 0
+  const openRows = dash?.open ?? []
+  const openTotal = dash?.openTenders ?? 0
+  const soon = dash?.soon ?? []
+  const soonTotal = dash?.soonTenders ?? 0
   const firstName = user.name.split(" ")[0]
   const seatLimit = plan.seats
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <PageHeader
-        eyebrow={COMPANY.shortName}
+        eyebrow={user.email}
         title={`Olá, ${firstName}`}
-        description={`Plano ${plan.name} · perfil ${ROLE_LABELS[user.role]}. Os concursos vêm dos anúncios importados de dados.gov.pt.`}
+        description={`Plano ${plan.name} · perfil ${ROLE_LABELS[user.role]}. Os números vêm da base desta instalação.`}
       />
 
       {user.role === "admin" ? (
@@ -108,7 +95,7 @@ export function DashboardView() {
             </div>
             <div>
               <p className="text-primary-foreground/70">Propostas em curso</p>
-              <p className="font-heading mt-1 text-2xl">{activeProposals.length}</p>
+              <p className="font-heading mt-1 text-2xl">{activeProposals}</p>
               <Link href="/propostas" className="underline underline-offset-4">
                 Abrir propostas
               </Link>
@@ -149,7 +136,7 @@ export function DashboardView() {
               <p className="text-sm text-muted-foreground">Ainda não há anúncios em aberto nesta base.</p>
             ) : null}
             {openRows.map((tender) => {
-              const status = tenderStatus(tender)
+              const status = tender.deadline && tender.deadline < new Date().toISOString().slice(0, 10) ? "encerrado" : "aberto"
               return (
                 <Link
                   key={tender.id}
@@ -161,13 +148,13 @@ export function DashboardView() {
                       {tender.title}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {tender.entity}
-                      {tender.distrito ? ` · ${tender.distrito}` : ""}
+                      {tender.entity || "Entidade por indicar"}
+                      {tender.district ? ` · ${tender.district}` : ""}
                     </span>
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="text-sm tabular-nums">
-                      {tender.estimatedValue ? formatEUR(tender.estimatedValue) : "—"}
+                      {tender.estimatedValue ? formatEUR(Number(tender.estimatedValue)) : "—"}
                     </span>
                     <StatusPill tone={toneForTender(status)}>
                       {TENDER_STATUS_LABEL[status]}
@@ -202,17 +189,17 @@ export function DashboardView() {
                   className="flex items-start justify-between gap-3"
                 >
                   <span>
-                    <span className="block text-sm font-medium">{tender.entity}</span>
+                    <span className="block text-sm font-medium">{tender.entity || "Entidade por indicar"}</span>
                     <span className="line-clamp-2 text-xs text-muted-foreground">
                       {tender.title}
                     </span>
                   </span>
                   <span className="text-right text-xs">
                     <span className="block font-medium">
-                      {formatDateShort(tender.deadline)}
+                      {tender.deadline ? formatDateShort(tender.deadline) : "Sem prazo"}
                     </span>
                     <span className="text-warning">
-                      {daysUntil(tender.deadline)} dias
+                      {tender.deadline ? `${daysUntil(tender.deadline)} dias` : ""}
                     </span>
                   </span>
                 </Link>
@@ -244,10 +231,8 @@ export function DashboardView() {
                   <span>
                     <span className="block text-sm font-medium">{document.name}</span>
                     <span className="text-xs text-muted-foreground">
-                      {document.issuer}
-                      {document.expiresAt
-                        ? ` · ${formatDateShort(document.expiresAt)}`
-                        : ""}
+                      {document.issuer || "Sem emissor"}
+                      {document.expiresAt ? ` · ${formatDateShort(document.expiresAt)}` : ""}
                     </span>
                   </span>
                   <StatusPill tone={toneForDoc(tone)}>{DOC_TONE_LABEL[tone]}</StatusPill>
@@ -266,9 +251,18 @@ export function DashboardView() {
               <CardTitle>Atividade da equipa</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <p className="text-sm leading-6 text-muted-foreground">
-                A atividade da equipa deixa de usar os concursos de demonstração. Os movimentos novos aparecem nas propostas desta conta.
-              </p>
+              {(dash?.activity.length ?? 0) === 0 ? (
+                <p className="text-sm leading-6 text-muted-foreground">Ainda não há propostas nesta conta.</p>
+              ) : (
+                dash?.activity.map((item) => (
+                  <Link key={item.id} href={`/propostas/ver/?id=${item.id}`} className="text-sm">
+                    <span className="block font-medium">{item.title}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {item.author || "Sem autor"} · {item.status} · {formatDateShort(item.updatedAt)}
+                    </span>
+                  </Link>
+                ))
+              )}
             </CardContent>
           </Card>
         ) : (

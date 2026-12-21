@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import {
   Bell,
-  Check,
   FilePenLine,
   FileSignature,
   Landmark,
@@ -28,13 +27,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { formatEUR } from "@/lib/format"
 import { planAtLeast } from "@/lib/permissions"
-import { unreadCount } from "@/lib/queries"
-import { readToken } from "@/lib/session"
+import { fetchLiveAlerts, isRemoteEnabled } from "@/lib/remote-api"
+import { readAccount, readToken } from "@/lib/session"
 import { useWorkspace } from "@/lib/workspace"
-import { PLANS, REFERENCE_DATE, ROLE_LABELS } from "@/mock/taxonomy"
-import { formatDate } from "@/lib/format"
+import { ROLE_LABELS } from "@/mock/taxonomy"
 import { cn } from "@/lib/utils"
 import type { PlanId } from "@/lib/types"
 
@@ -124,11 +121,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user,
     plan,
     logout,
-    setPlan,
-    can,
-    readAlertIds,
   } = useWorkspace()
   const [open, setOpen] = useState(false)
+  const [unread, setUnread] = useState(0)
+  const companyName = readAccount()?.companyName || "Conta"
 
   useEffect(() => {
     if (ready && !user) router.replace("/")
@@ -146,9 +142,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void logout().then(() => router.replace("/"))
   }
 
+  useEffect(() => {
+    if (!isRemoteEnabled()) return
+    let cancelled = false
+    fetchLiveAlerts()
+      .then((body) => {
+        if (!cancelled) setUnread(body.unread)
+      })
+      .catch(() => {
+        if (!cancelled) setUnread(0)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pathname])
+
   if (!user) return <ShellFallback />
 
-  const unread = unreadCount(readAlertIds)
   const locked = (minPlan: PlanId) => !planAtLeast(plan.id, minPlan)
 
   const brand = (
@@ -161,7 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           Pórtico
         </span>
         <span className="text-[11px] tracking-wide text-sidebar-foreground/60">
-          Tejo & Norte
+          {companyName}
         </span>
       </span>
     </Link>
@@ -188,9 +198,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="flex-1 text-left">Terminar sessão</span>
           </button>
           <p className="px-3 pt-3 text-[11px] leading-5 text-sidebar-foreground/55">
-            Anúncios públicos · dados.gov.pt
-            <br />
-            Referência {formatDate(REFERENCE_DATE)}
+            Anúncios importados de dados.gov.pt, BASE e Diário da República
           </p>
         </div>
       </aside>
@@ -244,33 +252,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </p>
           </div>
 
-          {can("lugares") ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="outline" size="sm" className="hidden sm:inline-flex" />}
-              >
-                Plano {plan.name}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuLabel>Plano de demonstração</DropdownMenuLabel>
-                {PLANS.map((item) => (
-                  <DropdownMenuItem key={item.id} onClick={() => setPlan(item.id)}>
-                    <span className="flex-1">
-                      {item.name}
-                      <span className="block text-xs text-muted-foreground">
-                        {formatEUR(item.price)} / mês, s/ IVA
-                      </span>
-                    </span>
-                    {item.id === plan.id ? <Check className="size-4" /> : null}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <span className="hidden rounded-full bg-copper/12 px-2.5 py-1 text-xs font-medium text-copper sm:inline">
-              Plano {plan.name}
-            </span>
-          )}
+          <span className="hidden rounded-full bg-copper/12 px-2.5 py-1 text-xs font-medium text-copper sm:inline">
+            Plano {plan.name}
+          </span>
 
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Check, Minus } from "lucide-react"
 import { PageHeader, StatusPill } from "@/components/common"
@@ -15,78 +15,77 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { formatEUR, classCeiling } from "@/lib/format"
+import { formatDateTime, formatEUR, classCeiling } from "@/lib/format"
 import { CAPABILITIES } from "@/lib/permissions"
 import { habilitacao } from "@/lib/queries"
-import { ApiError, changePassword, isRemoteEnabled } from "@/lib/remote-api"
+import {
+  ApiError,
+  addQualification,
+  changePassword,
+  createMember,
+  fetchCompany,
+  isRemoteEnabled,
+  removeQualification,
+  saveCompany,
+  type CompanyMember,
+  type CompanyProfile,
+} from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
-import { COMPANY, QUALIFICATIONS, USERS } from "@/mock/company"
-import { ALVARA_CLASSES, PLANS, ROLE_LABELS } from "@/mock/taxonomy"
+import { ALVARA_CLASSES, PLANS, ROLE_LABELS, SUBCATEGORIES } from "@/mock/taxonomy"
 import { cn } from "@/lib/utils"
 
 export function SettingsView() {
-  const { user, plan, setPlan, can, resetDemo, seats } = useWorkspace()
+  const { user, plan, can } = useWorkspace()
+  const [company, setCompany] = useState<CompanyProfile | null>(null)
+  const [qualifications, setQualifications] = useState<{ subcategoryId: string; classe: number }[]>([])
+  const [members, setMembers] = useState<CompanyMember[]>([])
+  const [planInfo, setPlanInfo] = useState<{ name: string; price: string | number | null; seats: number | null; summary: string } | null>(null)
   if (!user) return null
-  const overSeats = plan.seats != null && seats.length > plan.seats
+  const seats = planInfo?.seats ?? plan.seats
+  const overSeats = seats != null && members.length > seats
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <PageHeader
         eyebrow="Conta"
         title="Definições"
-        description="Lugares, papéis e o plano de demonstração. Não há faturação nem diretório de identidades nesta fase."
+        description="Empresa, lugares e plano gravados na conta. A faturação ainda não está ligada, por isso o plano não se muda aqui."
       />
 
       {isRemoteEnabled() ? <ChangePasswordCard email={user.email} /> : null}
-
-      <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-        <h2 className="font-heading text-2xl">{COMPANY.name}</h2>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-          <Item label="NIPC" value={COMPANY.nipc} />
-          <Item label="Sede" value={COMPANY.address} />
-          <Item label="Alvará IMPIC" value={`n.º ${COMPANY.alvara}`} />
-          <Item label="CAE" value={COMPANY.cae} />
-          <Item label="Email" value={COMPANY.email} />
-          <Item label="Telefone" value={COMPANY.phone} />
-        </dl>
-        <h3 className="mt-5 text-sm font-medium">Habilitações no alvará</h3>
-        <ul className="mt-2 flex flex-col gap-1 text-sm">
-          {QUALIFICATIONS.map((item) => {
-            const label = habilitacao(item.subcategoryId, item.classe)
-            return (
-              <li key={item.subcategoryId}>
-                {label.long} — {label.subcategory.name} ({classCeiling(item.classe)})
-              </li>
-            )
-          })}
-        </ul>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Classes da Portaria n.º 212/2022:{" "}
-          {ALVARA_CLASSES.map((item) =>
-            item.max == null
-              ? `classe ${item.classe} acima de 19 000 000 €`
-              : `classe ${item.classe} ${classCeiling(item.classe)}`,
-          ).join("; ")}
-          .
-        </p>
-      </section>
+      {isRemoteEnabled() ? (
+        <CompanyCard
+          canEdit={can("lugares")}
+          company={company}
+          qualifications={qualifications}
+          onChange={(next) => {
+            setCompany(next.company)
+            setQualifications(next.qualifications)
+            setMembers(next.members)
+            setPlanInfo(next.plan)
+          }}
+        />
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        Classes da Portaria n.º 212/2022:{" "}
+        {ALVARA_CLASSES.map((item) =>
+          item.max == null
+            ? `classe ${item.classe} acima de 19 000 000 €`
+            : `classe ${item.classe} ${classCeiling(item.classe)}`,
+        ).join("; ")}
+        .
+      </p>
 
       <section className="flex flex-col gap-3">
         <div>
           <h2 className="font-heading text-2xl">Plano</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Preços mensais, por empresa, sem IVA. O plano ativo nesta
-            demonstração é {plan.name}.
-            {can("lugares")
-              ? " Como administrador, pode mudá-lo para ver o que cada patamar abre."
-              : " Só o administrador muda o plano."}
+            O plano desta conta é {planInfo?.name ?? plan.name}. Os preços são os da tabela de planos. Não há cobrança nesta instalação.
           </p>
         </div>
         {overSeats ? (
           <p className="rounded-xl bg-warning/12 px-4 py-3 text-sm text-warning">
-            A empresa tem {USERS.length} lugares ocupados e o plano {plan.name}{" "}
-            inclui {plan.seats}. É um aviso de demonstração: ninguém é
-            bloqueado.
+            A empresa tem {members.length} pessoas e o plano {planInfo?.name ?? plan.name} inclui {seats}.
           </p>
         ) : null}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -120,17 +119,9 @@ export function SettingsView() {
                     </li>
                   ))}
                 </ul>
-                <Button
-                  className="mt-4"
-                  variant={current ? "outline" : "default"}
-                  disabled={!can("lugares") || current}
-                  onClick={() => {
-                    setPlan(item.id)
-                    toast.success(`Plano de demonstração: ${item.name}.`)
-                  }}
-                >
-                  {current ? "Plano em uso" : `Usar ${item.name}`}
-                </Button>
+                <p className="mt-4 text-xs text-muted-foreground">
+                  {current ? "Plano em uso nesta conta." : "Mudar de plano ainda não está disponível."}
+                </p>
               </article>
             )
           })}
@@ -150,26 +141,30 @@ export function SettingsView() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {seats.map((seat) => (
+              {members.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-sm text-muted-foreground">
+                    Ainda não há outras pessoas nesta conta.
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              {members.map((seat) => (
                 <TableRow key={seat.id}>
                   <TableCell>
                     <span className="font-medium">{seat.name}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {seat.email}
-                    </span>
+                    <span className="block text-xs text-muted-foreground">{seat.email}</span>
                   </TableCell>
-                  <TableCell>{seat.job}</TableCell>
+                  <TableCell>{seat.jobTitle || "—"}</TableCell>
                   <TableCell>{ROLE_LABELS[seat.role]}</TableCell>
-                  <TableCell>{seat.lastSeen}</TableCell>
+                  <TableCell>{seat.lastLoginAt ? formatDateTime(seat.lastLoginAt) : "Ainda sem acesso"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Não é possível convidar pessoas nesta fase. Os seis lugares são fixos
-          na demonstração.
-        </p>
+        {can("lugares") ? <InviteMember onCreated={setMembers} /> : (
+          <p className="text-xs text-muted-foreground">Só um administrador cria lugares.</p>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">
@@ -212,26 +207,180 @@ export function SettingsView() {
         </div>
       </section>
 
-      {can("lugares") ? (
-        <section className="rounded-xl border border-dashed p-4">
-          <h2 className="font-medium">Repor a demonstração</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Volta ao plano Full, às regras iniciais e aos dois rascunhos de
-            proposta. Mantém o perfil com que entrou.
-          </p>
+    </div>
+  )
+}
+
+function CompanyCard({
+  canEdit,
+  company,
+  qualifications,
+  onChange,
+}: {
+  canEdit: boolean
+  company: CompanyProfile | null
+  qualifications: { subcategoryId: string; classe: number }[]
+  onChange: (next: Awaited<ReturnType<typeof fetchCompany>>) => void
+}) {
+  const [form, setForm] = useState<CompanyProfile | null>(null)
+  const [subcategoryId, setSubcategoryId] = useState("1.1")
+  const [classe, setClasse] = useState("1")
+  useEffect(() => {
+    let cancelled = false
+    fetchCompany()
+      .then((body) => {
+        if (cancelled) return
+        setForm(body.company)
+        onChange(body)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) toast.error(caught instanceof ApiError ? caught.message : "Não foi possível ler a empresa.")
+      })
+    return () => {
+      cancelled = true
+    }
+    // The parent setter identity changes every render; load the company once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const shown = form ?? company
+  if (!shown) return <p className="text-sm text-muted-foreground">A carregar a empresa…</p>
+  return (
+    <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+      <h2 className="font-heading text-2xl">{shown.name}</h2>
+      <form
+        className="mt-3 grid gap-3 text-sm sm:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!canEdit || !form) return
+          saveCompany(form)
+            .then(onChange)
+            .then(() => toast.success("Empresa guardada."))
+            .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
+        }}
+      >
+        {(
+          [
+            ["name", "Nome"],
+            ["shortName", "Nome curto"],
+            ["nipc", "NIPC"],
+            ["address", "Sede"],
+            ["alvaraNumber", "Alvará IMPIC"],
+            ["cae", "CAE"],
+            ["email", "Email"],
+            ["phone", "Telefone"],
+          ] as const
+        ).map(([key, label]) => (
+          <div key={key}>
+            <Label htmlFor={`company-${key}`}>{label}</Label>
+            <Input
+              id={`company-${key}`}
+              value={form?.[key] ?? ""}
+              disabled={!canEdit}
+              onChange={(event) => setForm((current) => current ? { ...current, [key]: event.target.value } : current)}
+            />
+          </div>
+        ))}
+        {canEdit ? <Button type="submit" className="h-10 w-fit">Guardar empresa</Button> : null}
+      </form>
+      <h3 className="mt-5 text-sm font-medium">Habilitações no alvará</h3>
+      {qualifications.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Ainda não há habilitações registadas nesta conta.</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-1 text-sm">
+          {qualifications.map((item) => {
+            let text = `${item.subcategoryId}, classe ${item.classe}`
+            try {
+              const label = habilitacao(item.subcategoryId, item.classe)
+              text = `${label.long} — ${label.subcategory.name} (${classCeiling(item.classe)})`
+            } catch {
+              text = `${item.subcategoryId}, classe ${item.classe}`
+            }
+            return (
+              <li key={item.subcategoryId} className="flex items-center justify-between gap-3">
+                <span>{text}</span>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      removeQualification(item.subcategoryId)
+                        .then(() => fetchCompany())
+                        .then(onChange)
+                        .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível retirar."))
+                    }}
+                  >
+                    Retirar
+                  </Button>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {canEdit ? (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <div>
+            <Label htmlFor="qual-sub">Subcategoria</Label>
+            <Input id="qual-sub" value={subcategoryId} onChange={(event) => setSubcategoryId(event.target.value)} className="h-9" list="qual-subs" />
+            <datalist id="qual-subs">
+              {SUBCATEGORIES.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </datalist>
+          </div>
+          <div>
+            <Label htmlFor="qual-class">Classe</Label>
+            <Input id="qual-class" value={classe} onChange={(event) => setClasse(event.target.value)} className="h-9 w-20" />
+          </div>
           <Button
-            className="mt-3"
+            type="button"
             variant="outline"
             onClick={() => {
-              resetDemo()
-              toast.success("Demonstração reposta.")
+              addQualification(subcategoryId, Number(classe))
+                .then(onChange)
+                .then(() => toast.success("Habilitação guardada."))
+                .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar a habilitação."))
             }}
           >
-            Repor dados
+            Adicionar
           </Button>
-        </section>
+        </div>
       ) : null}
-    </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Classes da Portaria n.º 212/2022: os limites de cada classe continuam a ser os da portaria, não valores desta conta.
+      </p>
+    </section>
+  )
+}
+
+function InviteMember({ onCreated }: { onCreated: (members: CompanyMember[]) => void }) {
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [role, setRole] = useState("gestor")
+  const [password, setPassword] = useState("")
+  return (
+    <form
+      className="grid max-w-xl gap-2 sm:grid-cols-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        createMember({ name, email, role, password })
+          .then((body) => {
+            onCreated(body.members)
+            setName("")
+            setEmail("")
+            setPassword("")
+            toast.success("Lugar criado. A pessoa entra com o email e a palavra-passe definidos aqui.")
+          })
+          .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível criar o lugar."))
+      }}
+    >
+      <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome" required />
+      <Input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email" type="email" required />
+      <Input value={role} onChange={(event) => setRole(event.target.value)} placeholder="admin, gestor ou colaborador" required />
+      <Input value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Palavra-passe inicial" type="password" required />
+      <Button type="submit" className="h-10 w-fit">Criar lugar</Button>
+    </form>
   )
 }
 

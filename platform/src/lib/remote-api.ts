@@ -382,8 +382,8 @@ function toUiTender(row: RemoteTender): Tender {
     title: row.title,
     object: row.object ?? row.title,
     aiSummary: row.object ?? row.title,
-    entity: row.authorityName ?? "Entidade adjudicante",
-    entityKind: "Entidade pública",
+    entity: row.authorityName ?? "Entidade por indicar",
+    entityKind: "",
     distrito: row.district ?? "",
     concelho: row.municipality ?? row.district ?? "",
     cpv: row.cpvCodes[0] ?? "",
@@ -395,19 +395,259 @@ function toUiTender(row: RemoteTender): Tender {
     contractType: contract,
     procedure,
     publishedAt: published,
-    clarificationsUntil: published,
-    errorsUntil: published,
+    clarificationsUntil: "",
+    errorsUntil: "",
     deadline,
-    deadlineTime: row.deadlineTime ?? "17:00",
-    openingAt: deadline,
-    executionMonths: 12,
-    provisionalGuarantee: "Ver peças do procedimento",
-    definitiveGuarantee: "Ver peças do procedimento",
-    penalties: "Ver caderno de encargos",
+    deadlineTime: row.deadlineTime ?? "",
+    openingAt: "",
+    executionMonths: 0,
+    provisionalGuarantee: "",
+    definitiveGuarantee: "",
+    penalties: "",
     obligations: [],
     platform: row.sourceUrl ?? "BASE",
     sourceUrl: row.sourceUrl,
     pdfUrl: row.pdfUrl,
     baseUrl: row.baseUrl,
   }
+}
+
+export type CompanyProfile = {
+  name: string
+  shortName: string
+  nipc: string
+  address: string | null
+  alvaraNumber: string | null
+  cae: string | null
+  email: string | null
+  phone: string | null
+}
+
+export type CompanyMember = {
+  id: string
+  name: string
+  email: string
+  role: "admin" | "gestor" | "colaborador"
+  jobTitle: string | null
+  lastLoginAt: string | null
+}
+
+export async function fetchCompany() {
+  return request<{
+    company: CompanyProfile
+    qualifications: { subcategoryId: string; classe: number }[]
+    members: CompanyMember[]
+    plan: { code: string; name: string; price: string | number | null; seats: number | null; summary: string }
+  }>("/api/v1/company")
+}
+
+export async function saveCompany(body: {
+  name?: string | null
+  shortName?: string | null
+  nipc?: string | null
+  address?: string | null
+  alvaraNumber?: string | null
+  cae?: string | null
+  email?: string | null
+  phone?: string | null
+}) {
+  const payload = Object.fromEntries(Object.entries(body).filter(([, value]) => typeof value === "string" && value.trim() !== ""))
+  return request<Awaited<ReturnType<typeof fetchCompany>>>("/api/v1/company", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function addQualification(subcategoryId: string, classe: number) {
+  return request<Awaited<ReturnType<typeof fetchCompany>>>("/api/v1/company/qualifications", {
+    method: "POST",
+    body: JSON.stringify({ subcategoryId, classe }),
+  })
+}
+
+export async function removeQualification(subcategoryId: string) {
+  await request<void>(`/api/v1/company/qualifications/${encodeURIComponent(subcategoryId)}`, { method: "DELETE" })
+}
+
+export async function createMember(body: { email: string; name: string; role: string; jobTitle?: string; password: string }) {
+  return request<Awaited<ReturnType<typeof fetchCompany>>>("/api/v1/users", {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+}
+
+export type LiveAlert = {
+  id: string
+  kind: "correspondencia" | "prazo" | "documento"
+  title: string
+  body: string
+  href: string
+  at: string
+  read: boolean
+}
+
+export async function fetchLiveAlerts() {
+  return request<{
+    data: LiveAlert[]
+    unread: number
+    rules: {
+      id: string
+      name: string
+      subcategoryIds: string[]
+      districts: string[]
+      minClass: number
+      maxClass: number
+      minValue: string | number
+      active: boolean
+    }[]
+  }>("/api/v1/alerts")
+}
+
+export async function markAlertsRead(keys: string[]) {
+  return request<{ ok: boolean }>("/api/v1/alerts/read", {
+    method: "POST",
+    body: JSON.stringify({ keys }),
+  })
+}
+
+export async function saveReminders(reminders: { days14: boolean; days7: boolean; hours72: boolean; hours24: boolean }) {
+  return request<{ reminders: typeof reminders }>("/api/v1/reminders", {
+    method: "PUT",
+    body: JSON.stringify(reminders),
+  })
+}
+
+export async function saveCompanyRule(rule: {
+  id?: string
+  name: string
+  subcategoryIds: string[]
+  minClass: number
+  maxClass: number
+  districts: string[]
+  minValue: number
+  active: boolean
+}) {
+  if (rule.id) {
+    await request<{ ok: boolean }>(`/api/v1/company-rules/${rule.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(rule),
+    })
+    return rule.id
+  }
+  const created = await request<{ id: string }>("/api/v1/company-rules", {
+    method: "POST",
+    body: JSON.stringify(rule),
+  })
+  return created.id
+}
+
+export async function deleteCompanyRule(id: string) {
+  await request<void>(`/api/v1/company-rules/${id}`, { method: "DELETE" })
+}
+
+export type VaultDocumentRow = {
+  id: string
+  name: string
+  issuer: string | null
+  reference: string | null
+  group: string
+  issuedAt: string | null
+  expiresAt: string | null
+  indefinite: boolean
+  note: string | null
+}
+
+export async function fetchVaultDocuments() {
+  return request<{ data: VaultDocumentRow[] }>("/api/v1/vault/documents")
+}
+
+export async function createVaultDocument(body: {
+  name: string
+  issuer?: string
+  reference?: string
+  group: string
+  issuedAt?: string
+  expiresAt?: string
+  indefinite: boolean
+  note?: string
+}) {
+  return request<{ id: string }>("/api/v1/vault/documents", { method: "POST", body: JSON.stringify(body) })
+}
+
+export async function deleteVaultDocument(id: string) {
+  await request<void>(`/api/v1/vault/documents/${id}`, { method: "DELETE" })
+}
+
+export type SubcontractorRow = {
+  id: string
+  name: string
+  nipc: string | null
+  specialty: string | null
+  contact: string | null
+  email: string | null
+  documents: { id: string; name: string; expiresAt: string | null; missing: boolean; requestedAt: string | null }[]
+}
+
+export async function fetchSubcontractors() {
+  return request<{ data: SubcontractorRow[] }>("/api/v1/subcontractors")
+}
+
+export async function createSubcontractor(body: { name: string; nipc?: string; specialty?: string; contact?: string; email?: string; documents?: string[] }) {
+  return request<{ data: SubcontractorRow[] }>("/api/v1/subcontractors", { method: "POST", body: JSON.stringify(body) })
+}
+
+export async function requestSubcontractorDocuments(id: string) {
+  return request<{ message: string; data: SubcontractorRow[] }>(`/api/v1/subcontractors/${id}/request`, { method: "POST" })
+}
+
+export async function createShareLink() {
+  return request<{ token: string }>("/api/v1/share", { method: "POST" })
+}
+
+export async function fetchPublicShare(token: string) {
+  return request<{
+    company: { name: string; nipc: string; address: string | null; alvaraNumber: string | null }
+    documents: { name: string; issuer: string | null; reference: string | null; group: string; expiresAt: string | null; indefinite: boolean }[]
+  }>(`/api/v1/public/share/${encodeURIComponent(token)}`, {}, { tolerate: true })
+}
+
+export async function fetchDashboard() {
+  return request<{
+    openTenders: number
+    soonTenders: number
+    activeProposals: number
+    expiringDocuments: number
+    expiredDocuments: number
+    validDocuments: number
+    open: { id: string; title: string; entity: string | null; district: string | null; estimatedValue: string | number | null; deadline: string | null }[]
+    soon: { id: string; title: string; entity: string | null; deadline: string | null }[]
+    documents: { id: string; name: string; issuer: string | null; expiresAt: string | null; indefinite: boolean }[]
+    activity: { id: string; title: string; status: string; updatedAt: string; author: string | null }[]
+  }>("/api/v1/dashboard")
+}
+
+export async function fetchProposals() {
+  return request<{ data: { id: string; title: string; status: string; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals")
+}
+
+export async function fetchProposal(id: string) {
+  return request<{ proposal: {
+    id: string
+    title: string
+    status: "rascunho" | "em-revisao" | "submetida"
+    tenderId: string
+    updatedAt: string
+    versions: { id: string; versionNumber: number; note: string | null; sections: Record<string, string>; createdAt: string; author: string | null }[]
+  } }>(`/api/v1/proposals/${id}`)
+}
+
+export async function createProposalApi(body: { tenderId: string; title?: string; sections?: Record<string, string>; note?: string }) {
+  return request<{ proposal: { id: string } }>("/api/v1/proposals", { method: "POST", body: JSON.stringify(body) })
+}
+
+export async function patchProposal(id: string, body: { title?: string; status?: string; sections?: Record<string, string>; note?: string }) {
+  return request<{ proposal: NonNullable<Awaited<ReturnType<typeof fetchProposal>>["proposal"]> }>(`/api/v1/proposals/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  })
 }

@@ -8,7 +8,7 @@ export default function NotFound() {
       <p className="text-xs font-medium tracking-[0.16em] text-copper uppercase">
         Pórtico
       </p>
-      <h1 className="font-heading text-3xl">Esta página não está na demonstração</h1>
+      <h1 className="font-heading text-3xl">Esta página não existe</h1>
       <p className="max-w-md text-sm text-muted-foreground">
         O endereço não corresponde a um concurso, a uma proposta ou ao dossiê
         de exemplo.

@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     template: "%s · Pórtico",
   },
   description:
-    "Demonstração da plataforma de concursos públicos para empresas de construção em Portugal. Fase 1, com dados simulados.",
+    "Concursos, contratos e alertas de contratação pública em Portugal.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

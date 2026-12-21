@@ -19,12 +19,6 @@ import {
   readToken,
   subscribeSession,
 } from "@/lib/session"
-import {
-  ALERT_RULES,
-  INITIAL_READ_ALERTS,
-  REMINDER_PREFS,
-} from "@/mock/alerts"
-import { getUser, USERS } from "@/mock/company"
 import { getPlan } from "@/mock/taxonomy"
 import type {
   AlertRule,
@@ -50,13 +44,20 @@ type Persisted = {
   subRequests: Record<string, "pedido">
 }
 
+const EMPTY_REMINDERS: ReminderPrefs = {
+  days14: true,
+  days7: true,
+  hours72: true,
+  hours24: true,
+}
+
 const defaultPersisted = (): Persisted => ({
   userId: null,
   planId: "full",
-  rules: ALERT_RULES,
-  reminders: REMINDER_PREFS,
+  rules: [],
+  reminders: EMPTY_REMINDERS,
   proposals: [],
-  readAlertIds: INITIAL_READ_ALERTS,
+  readAlertIds: [],
   subRequests: {},
 })
 
@@ -72,10 +73,10 @@ function isPlanId(value: unknown): value is PlanId {
 const serverSnapshot: Persisted = {
   userId: null,
   planId: "full",
-  rules: ALERT_RULES,
-  reminders: REMINDER_PREFS,
+  rules: [],
+  reminders: EMPTY_REMINDERS,
   proposals: [],
-  readAlertIds: INITIAL_READ_ALERTS,
+  readAlertIds: [],
   subRequests: {},
 }
 
@@ -136,7 +137,7 @@ function sanitize(raw: unknown): Persisted {
   if (!raw || typeof raw !== "object") return base
   const data = raw as Partial<Persisted>
   const userId =
-    typeof data.userId === "string" && getUser(data.userId) ? data.userId : null
+    typeof data.userId === "string" ? data.userId : null
   return {
     userId,
     planId: isPlanId(data.planId) ? data.planId : base.planId,
@@ -217,7 +218,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const login = useCallback((userId: string) => {
-    if (!getUser(userId)) return
     updatePersisted((current) => ({ ...current, userId }))
   }, [])
 
@@ -275,7 +275,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             number: 1,
             createdAt: now,
             author: user.name,
-            note: "Rascunho gerado a partir do anúncio. Texto de demonstração.",
+            note: "Rascunho criado a partir do anúncio.",
             sections: buildDraftSections(tender),
           },
         ],
@@ -297,9 +297,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           if (proposal.id !== id) return proposal
           const latest = proposal.versions[proposal.versions.length - 1]
           const now = new Date().toISOString()
-          const author = current.userId
-            ? (getUser(current.userId)?.name ?? "Equipa")
-            : "Equipa"
+          const author = "Conta"
           return {
             ...proposal,
             updatedAt: now,
@@ -330,9 +328,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         if (!source) return proposal
         const latest = proposal.versions[proposal.versions.length - 1]
         const now = new Date().toISOString()
-        const author = current.userId
-          ? (getUser(current.userId)?.name ?? "Equipa")
-          : "Equipa"
+        const author = "Conta"
         return {
           ...proposal,
           updatedAt: now,
@@ -408,8 +404,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       proposals: state.proposals,
       readAlertIds: state.readAlertIds,
       subRequests: state.subRequests,
-      personas: USERS.filter((item) => item.persona),
-      seats: USERS,
+      personas: [],
+      seats: [],
       login,
       logout,
       setPlan,

@@ -1,32 +1,22 @@
-import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { SharePack } from "@/components/share/share-pack";
-import { ShellFallback } from "@/components/shell/fallback";
-import { SHARE_TOKEN } from "@/mock/documents";
+import type { Metadata } from "next"
+import Link from "next/link"
 
 export const metadata: Metadata = {
   title: "Dossiê de habilitação",
-};
+}
 
 export function generateStaticParams() {
-  return [{ token: SHARE_TOKEN }];
+  return [{ token: "ligacao" }]
 }
 
-export default function SharePage({
-  params,
-}: {
-  params: Promise<{ token: string }>;
-}) {
+export default function LegacySharePage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
-      <ShareBody params={params} />
-    </Suspense>
-  );
-}
-
-async function ShareBody({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
-  if (token !== SHARE_TOKEN) notFound();
-  return <SharePack />;
+    <main className="mx-auto flex min-h-screen max-w-xl flex-col gap-3 px-6 py-16">
+      <h1 className="font-heading text-3xl">Ligação antiga</h1>
+      <p className="text-sm text-muted-foreground">
+        Os dossiês passam a abrir com o identificador na query. Peça uma ligação nova em Cofre.
+      </p>
+      <Link href="/partilha" className="text-sm underline">Abrir a página de partilha</Link>
+    </main>
+  )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { EmptyState, PageHeader, StatusPill, UpgradeNote } from "@/components/common"
@@ -13,12 +13,16 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatDateTime, formatEUR } from "@/lib/format"
 import { ALERT_KIND_LABEL } from "@/lib/labels"
+import { habilitacao } from "@/lib/queries"
 import {
-  deadlineReminders,
-  habilitacao,
-  INBOX,
-  matchesForRule,
-} from "@/lib/queries"
+  ApiError,
+  deleteCompanyRule,
+  fetchLiveAlerts,
+  markAlertsRead,
+  saveCompanyRule,
+  saveReminders,
+  type LiveAlert,
+} from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import { CATEGORIES, DISTRITOS, SUBCATEGORIES } from "@/mock/taxonomy"
 import type { AlertKind, AlertRule } from "@/lib/types"
@@ -38,31 +42,43 @@ const EMPTY_RULE: AlertRule = {
 
 export function AlertsView() {
   const router = useRouter()
-  const {
-    rules,
-    reminders,
-    readAlertIds,
-    saveRule,
-    deleteRule,
-    setReminders,
-    markAlertRead,
-    markAllAlertsRead,
-    can,
-  } = useWorkspace()
+  const { reminders, setReminders, can } = useWorkspace()
+  const [rules, setRules] = useState<AlertRule[]>([])
+  const [alerts, setAlerts] = useState<LiveAlert[]>([])
   const [kind, setKind] = useState<AlertKind | "todos" | "por-ler">("todos")
   const [draft, setDraft] = useState<AlertRule>(EMPTY_RULE)
   const canEditRules = can("regras-alerta")
   const canEditReminders = can("lembretes")
 
-  const visible = INBOX.filter((alert) => {
-    if (kind === "por-ler") return !readAlertIds.includes(alert.id)
+  function reloadAlerts() {
+    return fetchLiveAlerts().then((body) => {
+      setAlerts(body.data)
+      setRules(body.rules.map((rule) => ({
+        id: rule.id,
+        name: rule.name,
+        subcategoryIds: rule.subcategoryIds ?? [],
+        minClass: rule.minClass,
+        maxClass: rule.maxClass,
+        distritos: rule.districts ?? [],
+        minValue: Number(rule.minValue ?? 0),
+        active: rule.active,
+      })))
+    })
+  }
+
+  useEffect(() => {
+    reloadAlerts().catch(() => {
+      setAlerts([])
+      setRules([])
+    })
+  }, [])
+
+  const visible = alerts.filter((alert) => {
+    if (kind === "por-ler") return !alert.read
     if (kind === "todos") return true
     return alert.kind === kind
   })
-  const remindersList = useMemo(
-    () => deadlineReminders(reminders),
-    [reminders],
-  )
+  const remindersList = alerts.filter((alert) => alert.kind === "prazo")
 
   function toggleId(list: string[], id: string, checked: boolean) {
     return checked ? Array.from(new Set([...list, id])) : list.filter((item) => item !== id)
@@ -85,15 +101,22 @@ export function AlertsView() {
       toast.error("A classe mínima não pode ser superior à máxima.")
       return
     }
-    const rule = {
-      ...draft,
-      id: draft.id || `reg-${Date.now()}`,
+    saveCompanyRule({
+      id: /^[0-9a-f-]{36}$/i.test(draft.id) ? draft.id : undefined,
       name: draft.name.trim(),
+      subcategoryIds: draft.subcategoryIds,
+      districts: draft.distritos,
+      minClass: draft.minClass,
+      maxClass: draft.maxClass,
       minValue: Number.isFinite(draft.minValue) ? draft.minValue : 0,
-    }
-    saveRule(rule)
-    setDraft(EMPTY_RULE)
-    toast.success("Regra guardada nesta demonstração.")
+      active: draft.active,
+    })
+      .then(() => {
+        setDraft(EMPTY_RULE)
+        return reloadAlerts()
+      })
+      .then(() => toast.success("Regra guardada."))
+      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar a regra."))
   }
 
   return (
@@ -137,7 +160,11 @@ export function AlertsView() {
               size="sm"
               variant="ghost"
               className="ml-auto"
-              onClick={() => markAllAlertsRead(INBOX.map((alert) => alert.id))}
+              onClick={() => {
+                markAlertsRead(visible.map((alert) => alert.id))
+                  .then(reloadAlerts)
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível marcar como lido."))
+              }}
             >
               Marcar tudo como lido
             </Button>
@@ -145,18 +172,18 @@ export function AlertsView() {
           {visible.length === 0 ? (
             <EmptyState
               title="Caixa vazia neste filtro"
-              description="Os alertas de demonstração estão todos lidos ou noutro separador."
+              description="Não há alertas neste filtro. As correspondências, prazos e documentos saem dos dados desta conta."
             />
           ) : (
             <div className="flex flex-col gap-2">
               {visible.map((alert) => {
-                const unread = !readAlertIds.includes(alert.id)
+                const unread = !alert.read
                 return (
                   <button
                     key={alert.id}
                     type="button"
                     onClick={() => {
-                      markAlertRead(alert.id)
+                      markAlertsRead([alert.id]).then(reloadAlerts).catch(() => undefined)
                       router.push(alert.href)
                     }}
                     className={cn(
@@ -190,14 +217,12 @@ export function AlertsView() {
           {!canEditRules ? (
             <UpgradeNote minPlan="plus">
               A correspondência por subcategoria de alvará, classe e distrito
-              fica com o gestor ou o administrador, a partir do plano Plus. As
-              regras abaixo são as da demonstração e podem ser consultadas.
+              fica com o gestor ou o administrador, a partir do plano Plus.
             </UpgradeNote>
           ) : null}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <div className="flex flex-col gap-3">
               {rules.map((rule) => {
-                const matches = matchesForRule(rule)
                 return (
                   <article
                     key={rule.id}
@@ -227,18 +252,9 @@ export function AlertsView() {
                         )
                       })}
                     </ul>
-                    <p className="mt-3 text-sm">
-                      {matches.length === 1
-                        ? "1 concurso em aberto corresponde agora."
-                        : `${matches.length} concursos em aberto correspondem agora.`}
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      As correspondências desta regra aparecem na caixa.
                     </p>
-                    {matches.length > 0 ? (
-                      <ul className="mt-1 text-xs text-muted-foreground">
-                        {matches.map((tender) => (
-                          <li key={tender.id}>{tender.title}</li>
-                        ))}
-                      </ul>
-                    ) : null}
                     <div className="mt-3 flex gap-2">
                       <Button
                         size="sm"
@@ -253,9 +269,13 @@ export function AlertsView() {
                         variant="ghost"
                         disabled={!canEditRules}
                         onClick={() => {
-                          deleteRule(rule.id)
-                          if (draft.id === rule.id) setDraft(EMPTY_RULE)
-                          toast.success("Regra retirada da demonstração.")
+                          deleteCompanyRule(rule.id)
+                            .then(() => {
+                              if (draft.id === rule.id) setDraft(EMPTY_RULE)
+                              return reloadAlerts()
+                            })
+                            .then(() => toast.success("Regra apagada."))
+                            .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível apagar."))
                         }}
                       >
                         Apagar
@@ -456,9 +476,13 @@ export function AlertsView() {
                   <Switch
                     checked={reminders[key]}
                     disabled={!canEditReminders}
-                    onCheckedChange={(checked) =>
-                      setReminders({ ...reminders, [key]: checked })
-                    }
+                    onCheckedChange={(checked) => {
+                      const next = { ...reminders, [key]: checked }
+                      setReminders(next)
+                      saveReminders(next)
+                        .then(() => reloadAlerts())
+                        .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar o lembrete."))
+                    }}
                   />
                   {label}
                 </label>
@@ -468,24 +492,21 @@ export function AlertsView() {
           <div className="flex flex-col gap-2">
             {remindersList.length === 0 ? (
               <EmptyState
-                title="Nenhum lembrete com estas janelas"
-                description="Os lembretes de prazo passam a sair dos anúncios reais. Esta lista fica vazia até essa correspondência correr na API."
+                title="Nenhum prazo nestas janelas"
+                description="Quando um concurso aberto entrar numa das janelas acima, aparece aqui."
               />
             ) : (
               remindersList.map((item) => (
                 <button
-                  key={item.tender.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => router.push(`/concursos/ver/?id=${encodeURIComponent(item.tender.id)}`)}
+                  onClick={() => router.push(item.href)}
                   className="flex items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10"
                 >
                   <span>
-                    <span className="block text-sm font-medium">{item.tender.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {item.tender.entity}
-                    </span>
+                    <span className="block text-sm font-medium">{item.title}</span>
+                    <span className="text-xs text-muted-foreground">{item.body}</span>
                   </span>
-                  <StatusPill tone="warning">{item.bucket}</StatusPill>
                 </button>
               ))
             )}

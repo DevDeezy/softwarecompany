@@ -6,19 +6,31 @@ import { buttonVariants } from "@/components/ui/button"
 import { formatDateTime } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { proposalPath } from "@/lib/paths"
+import { fetchProposals, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { useEffect, useState } from "react"
 
 export function ProposalList() {
-  const { proposals, can } = useWorkspace()
+  const { can } = useWorkspace()
   const canEdit = can("propostas")
+  const [proposals, setProposals] = useState<{ id: string; title: string; status: "rascunho" | "em-revisao" | "submetida"; updatedAt: string; tenderTitle: string | null }[]>([])
+  useEffect(() => {
+    if (!isRemoteEnabled()) return
+    fetchProposals()
+      .then((body) => setProposals(body.data.map((item) => ({
+        ...item,
+        status: item.status as "rascunho" | "em-revisao" | "submetida",
+      }))))
+      .catch(() => setProposals([]))
+  }, [])
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <PageHeader
         eyebrow="Propostas"
         title="Rascunhos"
-        description="Gerados a partir de um concurso e editados à mão. Exportar para PDF ou Word fica simulado."
+        description="Rascunhos gravados nesta conta, a partir de um concurso real."
         actions={
           canEdit ? (
             <Link href="/propostas/nova" className={cn(buttonVariants(), "h-10")}>
@@ -34,9 +46,10 @@ export function ProposalList() {
         </UpgradeNote>
       ) : null}
       <div className="grid gap-3">
-        {proposals.map((proposal) => {
-          const latest = proposal.versions[proposal.versions.length - 1]
-          return (
+        {proposals.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Ainda não há propostas nesta conta.</p>
+        ) : null}
+        {proposals.map((proposal) => (
             <Link
               key={proposal.id}
               href={proposalPath(proposal.id)}
@@ -49,15 +62,10 @@ export function ProposalList() {
                 </StatusPill>
               </span>
               <span className="mt-1 block text-sm text-muted-foreground">
-                Versão {latest.number} ·{" "}
-                {formatDateTime(proposal.updatedAt)}
-              </span>
-              <span className="mt-2 block text-sm text-muted-foreground">
-                {latest.note}
+                {proposal.tenderTitle || "Concurso"} · {formatDateTime(proposal.updatedAt)}
               </span>
             </Link>
-          )
-        })}
+        ))}
       </div>
     </div>
   )

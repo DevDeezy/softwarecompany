@@ -1,7 +1,15 @@
-import { COMPANY } from "@/mock/company"
 import { formatEUR } from "@/lib/format"
 import { coverageFor, habilitacao } from "@/lib/queries"
 import type { SectionId, Tender } from "@/lib/types"
+
+export type DraftCompany = {
+  name: string
+  nipc?: string | null
+  address?: string | null
+  alvaraNumber?: string | null
+  email?: string | null
+  phone?: string | null
+}
 
 export const PROPOSAL_SECTIONS: { id: SectionId; title: string }[] = [
   { id: "identificacao", title: "Identificação do concorrente" },
@@ -14,10 +22,8 @@ export const PROPOSAL_SECTIONS: { id: SectionId; title: string }[] = [
 
 export function buildDraftSections(
   tender: Tender,
-  options?: { price?: number; months?: number; consortium?: boolean },
+  company?: DraftCompany,
 ): Record<SectionId, string> {
-  const price = options?.price ?? Math.round(tender.estimatedValue * 0.94)
-  const months = options?.months ?? tender.executionMonths
   let cover = {
     ok: false,
     reason: "O anúncio não indica a categoria de alvará exigida.",
@@ -37,23 +43,34 @@ export function buildDraftSections(
       }
     }
   }
-  const consortium = options?.consortium ?? !cover.ok
+  const consortium = !cover.ok
 
+  const companyLines = [
+    company?.name || "Identificação da empresa: preencha em Definições.",
+    company?.nipc ? `NIPC ${company.nipc}` : null,
+    company?.address ? `Sede: ${company.address}` : null,
+    company?.alvaraNumber ? `Alvará n.º ${company.alvaraNumber}` : null,
+    company?.email || company?.phone
+      ? `Contacto: ${[company.email, company.phone].filter(Boolean).join(" — ")}`
+      : null,
+  ].filter((line): line is string => Boolean(line))
   const identificacao = [
-    COMPANY.name,
-    `NIPC ${COMPANY.nipc}`,
-    `Sede: ${COMPANY.address}`,
-    `Alvará de empreiteiro de obras públicas n.º ${COMPANY.alvara}`,
-    `Contacto da proposta: Inês Carvalho — ${COMPANY.email} — ${COMPANY.phone}`,
+    ...companyLines,
     "",
-    `Concorrente ao procedimento ${tender.procedureCode} (${tender.reference}), promovido por ${tender.entity}, relativo a «${tender.title}».`,
+    `Concorrente ao procedimento ${tender.procedureCode || "sem código"} (${tender.reference || "sem anúncio"}), promovido por ${tender.entity}, relativo a «${tender.title}».`,
   ].join("\n")
 
   const preco = [
-    `${tender.priceLabel} do procedimento: ${formatEUR(tender.estimatedValue)}, sem IVA.`,
-    `Preço proposto: ${formatEUR(price)}, sem IVA.`,
-    `Prazo de execução: ${months} meses a contar da consignação.`,
-    `O preço inclui estaleiro, plano de segurança e saúde, gestão de resíduos de construção e demolição e encargos com a caução definitiva (${tender.definitiveGuarantee}).`,
+    tender.estimatedValue
+      ? `${tender.priceLabel || "Preço base"} do procedimento: ${formatEUR(tender.estimatedValue)}, sem IVA.`
+      : "O anúncio não indica preço base.",
+    "Preço proposto: (a preencher).",
+    tender.executionMonths
+      ? `Prazo de execução indicado no anúncio: ${tender.executionMonths} meses.`
+      : "Prazo de execução proposto: (a preencher).",
+    tender.definitiveGuarantee
+      ? `Caução definitiva indicada no anúncio: ${tender.definitiveGuarantee}.`
+      : "Caução definitiva: ver peças do procedimento.",
     "O preço não inclui IVA à taxa legal em vigor.",
   ].join("\n")
 
@@ -67,22 +84,18 @@ export function buildDraftSections(
   ].join("\n")
 
   const meios = [
-    "Equipa mínima afeta à empreitada:",
-    "— Diretor de obra, engenheiro civil, a tempo parcial na fase de preparação e a tempo inteiro na execução.",
-    "— Encarregado geral residente, Tiago Ramos.",
-    "— Técnico de segurança, em regime de permanência nos dias de trabalho de maior risco.",
-    "— Medidor orçamentista para a faturação mensal.",
-    "",
-    "Equipamento principal: grua ou plataforma elevatória conforme o estaleiro, camião basculante, equipamento ligeiro de demolição controlada e contentores de resíduos separados.",
+    "Equipa e equipamento: a preencher com os meios reais da empresa.",
     consortium
-      ? "\nOnde a habilitação própria não chega, a parcela correspondente fica identificada para consórcio ou subempreitada habilitada, antes da adjudicação."
-      : "",
+      ? "Onde a habilitação registada não chega, a parcela correspondente fica identificada para consórcio ou subempreitada habilitada, antes da adjudicação."
+      : "A habilitação registada na conta cobre a categoria indicada no anúncio.",
   ].join("\n")
 
   const seguranca = [
     "Será entregue plano de segurança e saúde nos termos do Decreto-Lei n.º 273/2003, antes do início dos trabalhos, com a compilação técnica a cargo do diretor de obra.",
     "A sinalização temporária, os acessos de emergência e o horário de trabalhos ruidosos seguem o caderno de encargos e as condicionantes do dono da obra.",
-    `Penalidades previstas no procedimento, que a proposta aceita: ${tender.penalties}`,
+    tender.penalties
+      ? `Penalidades indicadas no anúncio: ${tender.penalties}`
+      : "Penalidades: ver o caderno de encargos do procedimento.",
   ].join("\n")
 
   const declaracoes = [
@@ -91,10 +104,10 @@ export function buildDraftSections(
     cover.ok
       ? cover.reason
       : `${cover.reason} A proposta fica condicionada a consórcio ou subempreitada com entidade habilitada nessa subcategoria e classe.`,
-    "Juntam-se, no dossiê de habilitação: alvará, certidão de não dívida à Autoridade Tributária, declaração da Segurança Social e apólice de acidentes de trabalho.",
-    `Caução provisória: ${tender.provisionalGuarantee}.`,
-    `Caução definitiva: ${tender.definitiveGuarantee}.`,
-  ].join("\n")
+    "Junte no cofre os documentos reais da empresa antes de partilhar o dossiê.",
+    tender.provisionalGuarantee ? `Caução provisória indicada: ${tender.provisionalGuarantee}.` : null,
+    tender.definitiveGuarantee ? `Caução definitiva indicada: ${tender.definitiveGuarantee}.` : null,
+  ].filter((line): line is string => Boolean(line)).join("\n")
 
   return {
     identificacao,

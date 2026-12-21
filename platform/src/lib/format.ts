@@ -1,11 +1,15 @@
-import { ALVARA_CLASSES, REFERENCE_DATE } from "@/mock/taxonomy"
+import { ALVARA_CLASSES } from "@/mock/taxonomy"
+
+export function todayIso() {
+  return new Date().toISOString().slice(0, 10)
+}
 
 export function parseIsoDate(iso: string) {
   const [year, month, day] = iso.slice(0, 10).split("-").map(Number)
   return Date.UTC(year, month - 1, day)
 }
 
-export function daysUntil(iso: string, from = REFERENCE_DATE) {
+export function daysUntil(iso: string, from = todayIso()) {
   return Math.round((parseIsoDate(iso) - parseIsoDate(from)) / 86_400_000)
 }
 

@@ -1,11 +1,5 @@
-import { INBOX } from "@/mock/alerts"
-import { QUALIFICATIONS } from "@/mock/company"
-import {
-  PACK_DOCUMENT_IDS,
-  SUBCONTRACTORS,
-  VAULT_DOCUMENTS,
-} from "@/mock/documents"
-import { getCategory, getSubcategory, REFERENCE_DATE } from "@/mock/taxonomy"
+import { todayIso } from "@/lib/format"
+import { getCategory, getSubcategory } from "@/mock/taxonomy"
 import type {
   AlertRule,
   DocTone,
@@ -53,7 +47,7 @@ export const DEFAULT_FILTERS: TenderFilters = {
 
 export function tenderStatus(
   tender: Tender,
-  today = REFERENCE_DATE,
+  today = todayIso(),
 ): TenderStatus {
   if (!tender.deadline) return "aberto"
   if (tender.deadline < today) return "encerrado"
@@ -72,8 +66,11 @@ export function habilitacao(subcategoryId: string, classe: number) {
   }
 }
 
-export function coverageFor(tender: Tender) {
-  const held = QUALIFICATIONS.find(
+export function coverageFor(
+  tender: Tender,
+  qualifications: { subcategoryId: string; classe: number }[] = [],
+) {
+  const held = qualifications.find(
     (item) => item.subcategoryId === tender.subcategoryId,
   )
   const label = habilitacao(tender.subcategoryId, tender.alvaraClass)
@@ -198,8 +195,8 @@ export function documentTone(
   return "valido"
 }
 
-export function vaultWithTone() {
-  return VAULT_DOCUMENTS.map((document) => ({
+export function vaultWithTone(documents: VaultDocument[] = []) {
+  return documents.map((document) => ({
     document,
     tone: documentTone(document),
   }))
@@ -247,35 +244,21 @@ export function upcomingDeadlines(withinDays = 14, source: Tender[] = []) {
     .sort((a, b) => a.deadline.localeCompare(b.deadline))
 }
 
-export function expiringDocuments(withinDays = 30) {
-  return VAULT_DOCUMENTS.filter((document) => {
+export function expiringDocuments(documents: VaultDocument[], withinDays = 30) {
+  return documents.filter((document) => {
     if (!document.expiresAt || document.indefinite) return false
     const days = daysUntil(document.expiresAt)
     return days >= 0 && days <= withinDays
   }).sort((a, b) => (a.expiresAt ?? "").localeCompare(b.expiresAt ?? ""))
 }
 
-export function expiredDocuments() {
-  return VAULT_DOCUMENTS.filter((document) => {
+export function expiredDocuments(documents: VaultDocument[]) {
+  return documents.filter((document) => {
     if (!document.expiresAt || document.indefinite) return false
     return daysUntil(document.expiresAt) < 0
   })
 }
 
-export function unreadCount(readIds: string[]) {
-  return INBOX.filter((alert) => !readIds.includes(alert.id)).length
+export function sharePath(token: string) {
+  return `/partilha/?token=${encodeURIComponent(token)}`
 }
-
-export function packDocuments(): VaultDocument[] {
-  return PACK_DOCUMENT_IDS.map((id) => {
-    const document = VAULT_DOCUMENTS.find((item) => item.id === id)
-    if (!document) throw new Error(id)
-    return document
-  })
-}
-
-export function sharePath() {
-  return `/partilha/dossie-tejo-norte-2026`
-}
-
-export { SUBCONTRACTORS, VAULT_DOCUMENTS, INBOX }
