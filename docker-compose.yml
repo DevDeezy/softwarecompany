@@ -60,6 +60,10 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
       PORT: "8080"
     networks: [portico]
     restart: unless-stopped
@@ -75,6 +79,11 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-portico}:${POSTGRES_PASSWORD:-portico}@postgres:5432/${POSTGRES_DB:-portico}
       SYNC_CRON: ${SYNC_CRON:-0 */6 * * *}
       IMPIC_API_TOKEN: ${IMPIC_API_TOKEN:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://www.diogomendes.me/softwarecompany/platform}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
       DADOS_GOV_CACHE_DIR: /cache
     volumes:
       - dados-cache:/cache

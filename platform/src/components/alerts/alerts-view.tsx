@@ -23,6 +23,7 @@ import { useWorkspace } from "@/lib/workspace"
 import { CATEGORIES, DISTRITOS, SUBCATEGORIES } from "@/mock/taxonomy"
 import type { AlertKind, AlertRule } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { WhatsAppAlerts } from "@/components/alerts/whatsapp-alerts"
 
 const EMPTY_RULE: AlertRule = {
   id: "",
@@ -100,8 +101,10 @@ export function AlertsView() {
       <PageHeader
         eyebrow="Vigilância"
         title="Alertas"
-        description="Correspondências com o alvará, lembretes de prazo e avisos de documentos. Nada é enviado por email ou mensagem nesta fase."
+        description="Correspondências com o alvará, lembretes de prazo e notificações por WhatsApp para concursos novos."
       />
+
+      <WhatsAppAlerts />
 
       <Tabs defaultValue="caixa">
         <TabsList>

@@ -123,6 +123,63 @@ export async function resetPassword(token: string, password: string) {
   }, { tolerate: true })
 }
 
+export type WhatsAppPreferences = {
+  whatsappEnabled: boolean
+  whatsappPhone: string | null
+  configured: boolean
+}
+
+export type WhatsAppRule = {
+  id: string
+  name: string
+  keywords: string
+  cpvPrefixes: string[]
+  minValue: number | null
+  maxValue: number | null
+  notifyWhatsapp: boolean
+  active: boolean
+}
+
+export async function fetchAlertPreferences() {
+  return request<WhatsAppPreferences>("/api/v1/alerts/preferences")
+}
+
+export async function saveAlertPreferences(input: { whatsappEnabled: boolean; whatsappPhone: string }) {
+  return request<WhatsAppPreferences>("/api/v1/alerts/preferences", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchAlertRules() {
+  const body = await request<{ data: WhatsAppRule[] }>("/api/v1/alerts/rules")
+  return body.data
+}
+
+export async function saveAlertRule(input: Omit<WhatsAppRule, "id">) {
+  const body = await request<{ rule: WhatsAppRule }>("/api/v1/alerts/rules", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })
+  return body.rule
+}
+
+export async function toggleAlertRule(id: string, active: boolean) {
+  const body = await request<{ rule: WhatsAppRule }>(`/api/v1/alerts/rules/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ active }),
+  })
+  return body.rule
+}
+
+export async function deleteAlertRule(id: string) {
+  await request<void>(`/api/v1/alerts/rules/${id}`, { method: "DELETE" })
+}
+
+export async function sendWhatsAppTest() {
+  return request<{ message: string }>("/api/v1/alerts/test-whatsapp", { method: "POST" })
+}
+
 export async function changePassword(currentPassword: string, newPassword: string) {
   return request<{ message: string }>("/api/v1/auth/change-password", {
     method: "POST",

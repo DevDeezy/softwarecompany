@@ -3,6 +3,7 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
+import { registerAlertRoutes } from "./alerts.js";
 import { AccountError, ensureBootstrapAdmin, registerAccount, registrationEnabled } from "./accounts.js";
 import {
   canReadProposals,
@@ -40,7 +41,10 @@ const allowedOrigins = [
 ];
 
 await app.register(helmet, { contentSecurityPolicy: false });
-await app.register(cors, { origin: allowedOrigins });
+await app.register(cors, {
+  origin: allowedOrigins,
+  methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+});
 await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
 
 function userJson(user: AuthUser) {
@@ -144,6 +148,8 @@ app.get("/api/v1/auth/me", { preHandler: requireUser }, async (request) => {
 app.post("/api/v1/auth/logout", async (_request, reply) => {
   return reply.code(204).send();
 });
+
+registerAlertRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);

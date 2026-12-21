@@ -29,10 +29,12 @@ stamp() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
   if ! docker compose run --no-deps --rm ingestion contracts --portal --days 7; then
     fail=1
     echo "[$(stamp)] portal contracts stopped; not starting the announcement catch-up"
+    docker compose run --no-deps --rm ingestion notify-alerts || fail=1
     echo "[$(stamp)] exit ${fail}"
     exit "$fail"
   fi
   docker compose run --no-deps --rm ingestion sync --portal --days 7 || fail=1
+  docker compose run --no-deps --rm ingestion notify-alerts || fail=1
   echo "[$(stamp)] exit ${fail}"
   exit "$fail"
 } >>"$LOG" 2>&1
