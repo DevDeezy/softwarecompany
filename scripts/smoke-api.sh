@@ -93,6 +93,10 @@ echo "tenders invalid filter"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/tenders?contractType=nope" "${AUTH[@]}")"
 test "$code" = "400"
 
+echo "companies"
+curl -fsS "$BASE/api/v1/companies?q=empresa&role=all&page=1&limit=5" "${AUTH[@]}" \
+  | python3 -c 'import json,sys; body=json.load(sys.stdin); assert "total" in body and isinstance(body["data"], list); print("companies", body["total"])'
+
 echo "contracts"
 curl -fsS "$BASE/api/v1/contracts?limit=5&sort=published-desc" "${AUTH[@]}" \
   | python3 -c 'import json,sys; body=json.load(sys.stdin); assert "total" in body and isinstance(body["data"], list); print("contracts", body["total"])'

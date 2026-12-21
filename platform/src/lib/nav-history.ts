@@ -69,6 +69,7 @@ export function fallbackFor(pathname: string) {
   if (path === "/painel/") return null
   if (path.startsWith("/concursos/") && path !== "/concursos/") return "/concursos/"
   if (path.startsWith("/contratos/") && path !== "/contratos/") return "/contratos/"
+  if (path.startsWith("/empresas/") && path !== "/empresas/") return "/empresas/"
   if (path.startsWith("/propostas/") && path !== "/propostas/") return "/propostas/"
   return "/painel/"
 }

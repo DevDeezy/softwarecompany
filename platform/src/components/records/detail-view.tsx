@@ -1,8 +1,10 @@
 import type { ReactNode } from "react"
+import Link from "next/link"
 import { BackLink } from "@/components/shell/back-link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { externalLinkLabel, type DetailField, type DetailSection } from "@/lib/record-details"
 import { LocationMap, type MapLocation } from "@/components/records/location-map"
+import { companyPath } from "@/lib/paths"
 
 const wrap = "min-w-0 break-words [overflow-wrap:anywhere]"
 
@@ -62,7 +64,7 @@ export function DetailView({
                     <div key={`${field.label}-${field.value}`} className={wide ? `sm:col-span-2 ${wrap}` : wrap}>
                       <dt className={`text-xs text-muted-foreground ${wrap}`}>{field.label}</dt>
                       <dd className={`mt-0.5 text-sm leading-6 whitespace-pre-line ${wrap}`}>
-                        <FieldValue field={field} />
+                        <FieldValue field={field} linkNifs={section.id === "entidades"} />
                       </dd>
                     </div>
                   )
@@ -78,7 +80,8 @@ export function DetailView({
   )
 }
 
-function FieldValue({ field }: { field: DetailField }) {
+function FieldValue({ field, linkNifs }: { field: DetailField; linkNifs: boolean }) {
+  if (linkNifs && !field.href) return <NifText value={field.value} />
   if (!field.href) return field.value
   return (
     <a
@@ -90,5 +93,22 @@ function FieldValue({ field }: { field: DetailField }) {
     >
       {externalLinkLabel(field.label, field.value, field.href)}
     </a>
+  )
+}
+
+function NifText({ value }: { value: string }) {
+  const parts = value.split(/(\b\d{9}\b)/g)
+  return (
+    <>
+      {parts.map((part, index) =>
+        /^\d{9}$/.test(part) ? (
+          <Link key={`${part}-${index}`} href={companyPath(part)} className="underline-offset-4 hover:underline">
+            {part}
+          </Link>
+        ) : (
+          <span key={`${part}-${index}`}>{part}</span>
+        ),
+      )}
+    </>
   )
 }

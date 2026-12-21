@@ -656,6 +656,62 @@ export async function createProposalApi(body: { tenderId: string; title?: string
   return request<{ proposal: { id: string } }>("/api/v1/proposals", { method: "POST", body: JSON.stringify(body) })
 }
 
+export type CompanyHit = {
+  nif: string
+  name: string
+  role: "winner" | "buyer" | "both"
+  roleLabel: string
+  buyerContracts: number
+  winnerContracts: number
+  contractCount: number
+  totalValue: number
+  latestDate: string | null
+}
+
+export type CompanySummary = CompanyHit & {
+  averageValue: number
+  firstDate: string | null
+  topCpvs: { code: string; label: string; count: number }[]
+}
+
+export async function fetchCompanies(query: { q?: string; role?: string; page?: number; limit?: number }, signal?: AbortSignal) {
+  const params = new URLSearchParams()
+  if (query.q) params.set("q", query.q)
+  if (query.role && query.role !== "all") params.set("role", query.role)
+  params.set("page", String(query.page ?? 1))
+  params.set("limit", String(query.limit ?? 25))
+  return request<{ data: CompanyHit[]; total: number; page: number; limit: number }>(`/api/v1/companies?${params}`, { signal })
+}
+
+export async function fetchCompanyProfile(
+  nif: string,
+  query: { partyQ?: string; partyPage?: number; contractQ?: string; contractPage?: number },
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams()
+  if (query.partyQ) params.set("partyQ", query.partyQ)
+  if (query.contractQ) params.set("contractQ", query.contractQ)
+  params.set("partyPage", String(query.partyPage ?? 1))
+  params.set("contractPage", String(query.contractPage ?? 1))
+  params.set("limit", "10")
+  return request<{
+    company: CompanySummary
+    counterparties: { data: { nif: string; name: string; contractCount: number; totalValue: number; latestDate: string | null }[]; total: number; page: number; limit: number }
+    contracts: { data: { id: string; object: string | null; value: number | null; date: string | null; cpv: string | null; cpvLabel: string | null; role: string; counterpartyName: string | null; counterpartyNif: string | null }[]; total: number; page: number; limit: number }
+  }>(`/api/v1/companies/${encodeURIComponent(nif)}?${params}`, { signal })
+}
+
+export async function fetchCompanyCompare(nifA: string, nifB: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ nifA, nifB })
+  return request<{
+    a: CompanySummary
+    b: CompanySummary
+    sharedCounterparties: { nif: string; name: string; countA: number; countB: number }[]
+    sharedCpvs: { code: string; label: string }[]
+    direct: { contracted: boolean; contractCount: number; totalValue: number; latestDate: string | null }
+  }>(`/api/v1/companies/compare?${params}`, { signal })
+}
+
 export async function patchProposal(id: string, body: { title?: string; status?: string; sections?: Record<string, string>; note?: string }) {
   return request<{ proposal: NonNullable<Awaited<ReturnType<typeof fetchProposal>>["proposal"]> }>(`/api/v1/proposals/${id}`, {
     method: "PATCH",

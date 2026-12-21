@@ -9,6 +9,15 @@ import { mapContract, type RawContract } from "./contracts-map.js";
 import { fetchWithRetry } from "./http.js";
 import { finishRun, getCursor, pool, saveCursor, startRun, type RunCounts } from "./store.js";
 
+export async function refreshCompanyDirectory() {
+  try {
+    await pool.query("SELECT refresh_company_directory()");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.log(JSON.stringify({ event: "company-directory-failed", message }));
+  }
+}
+
 const require = createRequire(import.meta.url);
 const yauzl = require("yauzl") as typeof import("yauzl");
 const { parser } = require("stream-json") as { parser: () => NodeJS.ReadWriteStream };
@@ -253,6 +262,7 @@ export async function syncContracts(options: { year: number; full: boolean }) {
       status,
     );
     await finishRun(runId, status, counts, { portal, year: options.year });
+    await refreshCompanyDirectory();
     console.log(JSON.stringify({ event: "contracts-done", ...counts, portal: portal.detail }));
     return counts;
   } catch (error) {

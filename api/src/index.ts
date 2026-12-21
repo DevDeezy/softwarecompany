@@ -33,6 +33,7 @@ import { placeFromRecord, resolvePlace } from "./geocode.js";
 import { buildDetail } from "./record-details.js";
 import { cpvPrefixesFromQuery, suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
+import { registerCompanyRoutes } from "./companies.js";
 
 const app = Fastify({ logger: true });
 
@@ -154,6 +155,7 @@ app.post("/api/v1/auth/logout", async (_request, reply) => {
 
 registerAlertRoutes(app);
 registerWorkspaceRoutes(app);
+registerCompanyRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);

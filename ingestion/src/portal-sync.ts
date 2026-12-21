@@ -1,4 +1,4 @@
-import { applyContractRecord } from "./contracts-sync.js";
+import { applyContractRecord, refreshCompanyDirectory } from "./contracts-sync.js";
 import { portalAnuncioToRaw, portalContractToRaw } from "./portal-map.js";
 import { BaseRefusedError, fetchPortalDetail, searchPortal, type PortalKind, type PortalListItem } from "./portal-client.js";
 import { gapDays, runDaysUntilRefusal, todayIso } from "./portal-gap.js";
@@ -57,6 +57,7 @@ async function syncKind(kind: PortalKind, cap: number) {
     });
     const status = counts.failedCount > 0 ? "partial" : "succeeded";
     await finishRun(runId, status, counts, { from, to, byDay, source: "base.gov.pt" });
+    if (kind === "contratos") await refreshCompanyDirectory();
     console.log(JSON.stringify({ event: "portal-done", kind, from, to, latest, ...counts, byDay }));
     return { counts, byDay, from, to };
   } catch (error) {

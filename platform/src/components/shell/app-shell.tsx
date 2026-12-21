@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import {
   Bell,
   FilePenLine,
+  Building2,
   FileSignature,
   Landmark,
   LayoutDashboard,
@@ -41,6 +42,7 @@ const NAV = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard, minPlan: "core" },
   { href: "/concursos", label: "Concursos", icon: Landmark, minPlan: "core" },
   { href: "/contratos", label: "Contratos", icon: FileSignature, minPlan: "core" },
+  { href: "/empresas", label: "Empresas", icon: Building2, minPlan: "core" },
   { href: "/alertas", label: "Alertas", icon: Bell, minPlan: "core" },
   { href: "/cofre", label: "Cofre", icon: ShieldCheck, minPlan: "core" },
   { href: "/propostas", label: "Propostas", icon: FilePenLine, minPlan: "plus" },
@@ -58,6 +60,8 @@ function titleFor(pathname: string) {
   if (pathname.startsWith("/propostas")) return "Propostas"
   if (pathname.startsWith("/contratos/")) return "Contrato"
   if (pathname.startsWith("/contratos")) return "Contratos"
+  if (pathname.startsWith("/empresas/")) return "Empresa"
+  if (pathname.startsWith("/empresas")) return "Empresas"
   if (pathname.startsWith("/concursos/")) return "Concurso"
   if (pathname.startsWith("/concursos")) return "Concursos"
   if (pathname.startsWith("/alertas")) return "Alertas"

@@ -10,6 +10,10 @@ export function contractPath(id: string) {
   return `/contratos/ver/?id=${encodeURIComponent(id)}`
 }
 
+export function companyPath(nif: string) {
+  return `/empresas/ver/?nif=${encodeURIComponent(nif)}`
+}
+
 export function baseContractUrl(externalId: string) {
   return `https://www.base.gov.pt/Base4/pt/detalhe/?type=contratos&id=${encodeURIComponent(externalId)}`
 }
