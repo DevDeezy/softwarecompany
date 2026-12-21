@@ -108,7 +108,15 @@ docker compose run --no-deps --rm ingestion contracts --portal --days 7
 docker compose run --no-deps --rm ingestion sync --portal --days 7
 ```
 
-`scripts/contracts-sync.sh` and `scripts/contracts-sync.ps1` run the file refresh, then the contract gap, then the announcement gap. They run once a day from the scheduled task. If the contract gap stops, the announcement gap does not start. Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time. It does not need an administrator account. If the PC was off at 06:00, StartWhenAvailable runs the task when it is next available:
+Diário da República, Série II, Parte L, last N days (default 7):
+
+```bash
+docker compose run --no-deps --rm ingestion dr --days 7
+```
+
+The client identifies itself as `Portico/1.0 (+https://www.diogomendes.me)`, waits 3–5 seconds between requests, and stops on refusal. Announcements are matched to existing `tenders` rows by the DR announcement number so a later dados.gov.pt import updates the same row.
+
+`scripts/contracts-sync.sh` and `scripts/contracts-sync.ps1` refresh dados.gov.pt announcements and contracts, catch up Diário da República, then run the BASE portal gap for contracts and announcements. They run once a day from the scheduled task. If the contract gap stops, the announcement gap does not start. Windows, after `.\scripts\start.ps1`, register a daily task at 06:00 local time. It does not need an administrator account. If the PC was off at 06:00, StartWhenAvailable runs the task when it is next available:
 
 ```powershell
 .\scripts\register-contracts-task.ps1

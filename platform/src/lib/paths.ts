@@ -13,3 +13,7 @@ export function contractPath(id: string) {
 export function baseContractUrl(externalId: string) {
   return `https://www.base.gov.pt/Base4/pt/detalhe/?type=contratos&id=${encodeURIComponent(externalId)}`
 }
+
+export function baseAnnouncementUrl(id: string) {
+  return `https://www.base.gov.pt/Base4/pt/detalhe/?type=anuncios&id=${encodeURIComponent(id)}`
+}

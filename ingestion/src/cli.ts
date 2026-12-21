@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { pool } from "./store.js";
 import { syncContracts } from "./contracts-sync.js";
+import { syncDr } from "./dr-sync.js";
 import { syncPortalContracts, syncPortalTenders } from "./portal-sync.js";
 import { reprocess, syncYear } from "./sync.js";
 
@@ -101,9 +102,11 @@ try {
     await syncPortalContracts(daysFromArgs());
   } else if (command === "contracts") {
     await syncContracts({ year: yearFromArgs(), full: process.argv.includes("--full") });
+  } else if (command === "dr") {
+    await syncDr(daysFromArgs());
   } else {
     console.error(
-      "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | reprocess",
+      "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | dr [--days 7] | reprocess",
     );
     process.exitCode = 2;
   }

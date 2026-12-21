@@ -140,9 +140,9 @@ export function TenderDetail({ tender }: { tender: Tender }) {
             <CardContent className="flex flex-col gap-3 text-sm leading-6">
               <p>{tender.object}</p>
               <p className="text-muted-foreground">
-                CPV {tender.cpv} — {tender.cpvLabel}. Fonte indicada no anúncio:{" "}
-                {tender.platform}.
+                CPV {tender.cpv} — {tender.cpvLabel}.
               </p>
+              <SourceLinks tender={tender} />
               {tender.lots ? (
                 <div>
                   <p className="font-medium">Lotes</p>
@@ -201,6 +201,37 @@ export function TenderDetail({ tender }: { tender: Tender }) {
         <RelatedContracts announcementNumber={tender.reference} />
       </div>
     </div>
+  )
+}
+
+function SourceLinks({ tender }: { tender: Tender }) {
+  const dre = tender.sourceUrl?.includes("diariodarepublica.pt") ? tender.sourceUrl : null
+  const pdf = tender.pdfUrl
+  if (!dre && !pdf && !tender.baseUrl) {
+    return (
+      <p className="text-muted-foreground">
+        Fonte indicada no anúncio: {tender.platform}.
+      </p>
+    )
+  }
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {dre ? (
+        <a href={dre} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">
+          Diário da República
+        </a>
+      ) : null}
+      {pdf ? (
+        <a href={pdf} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">
+          PDF do anúncio
+        </a>
+      ) : null}
+      {tender.baseUrl ? (
+        <a href={tender.baseUrl} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">
+          Ver no BASE
+        </a>
+      ) : null}
+    </p>
   )
 }
 

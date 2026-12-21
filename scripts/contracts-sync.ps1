@@ -26,7 +26,11 @@ if (Test-Path .env) {
   }
 }
 $fail = 0
+docker compose run --no-deps --rm ingestion sync *>> $log
+if ($LASTEXITCODE -ne 0) { $fail = 1 }
 docker compose run --no-deps --rm ingestion contracts *>> $log
+if ($LASTEXITCODE -ne 0) { $fail = 1 }
+docker compose run --no-deps --rm ingestion dr --days 7 *>> $log
 if ($LASTEXITCODE -ne 0) { $fail = 1 }
 docker compose run --no-deps --rm ingestion contracts --portal --days 7 *>> $log
 if ($LASTEXITCODE -ne 0) {

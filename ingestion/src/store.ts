@@ -104,7 +104,27 @@ export async function applyRecord(
   if (!mapped) return "failed";
   const hash = contentHash(raw);
   const previous = hashes.get(mapped.externalId);
-  if (previous === hash) return "unchanged";
+  if (previous === hash) {
+    if (mapped.announcementNumber) {
+      await mergeAnnouncementLinks(client, mapped.announcementNumber, mapped.extra, mapped.sourceUrl);
+    }
+    return "unchanged";
+  }
+
+  let matched = mapped.announcementNumber
+    ? await findTenderByAnnouncement(client, mapped.announcementNumber, mapped.authorityNif, mapped.authorityName)
+    : null;
+  if (matched && (matched.source !== "dados-gov" || matched.external_id !== mapped.externalId)) {
+    const taken = await client.query<{ id: string }>(
+      `SELECT id FROM tenders WHERE source = 'dados-gov' AND external_id = $1 AND id <> $2`,
+      [mapped.externalId, matched.id],
+    );
+    if (taken.rows[0]) matched = null;
+  }
+  if (matched && matched.content_hash === hash && matched.source === "dados-gov" && matched.external_id === mapped.externalId) {
+    hashes.set(mapped.externalId, hash);
+    return "unchanged";
+  }
 
   try {
     await client.query("BEGIN");
@@ -114,6 +134,19 @@ export async function applyRecord(
        ON CONFLICT (source, external_id, content_hash) DO NOTHING`,
       [mapped.externalId, hash, JSON.stringify(raw), runId],
     );
+    if (matched) {
+      await updateTenderRow(client, matched.id, {
+        source: "dados-gov",
+        externalId: mapped.externalId,
+        mapped,
+        hash,
+        extra: mergeExtra(matched.extra, mapped.extra, mapped.externalId),
+        sourceUrl: preferDrUrl(matched.source_url, mapped.sourceUrl, matched.extra),
+      });
+      await client.query("COMMIT");
+      hashes.set(mapped.externalId, hash);
+      return "updated";
+    }
     const upsert = await client.query<{ id: string }>(
       `INSERT INTO tenders (
          source, external_id, title, object, contracting_authority_name, contracting_authority_nif,
@@ -192,6 +225,280 @@ export async function applyRecord(
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("record failed", mapped.externalId, error instanceof Error ? error.message : error);
+    return "failed";
+  }
+}
+
+type TenderHit = {
+  id: string;
+  source: string;
+  external_id: string;
+  content_hash: string | null;
+  source_url: string | null;
+  extra: Record<string, unknown>;
+};
+
+async function findTenderByAnnouncement(
+  client: pg.PoolClient,
+  announcementNumber: string,
+  authorityNif?: string | null,
+  authorityName?: string | null,
+) {
+  const result = await client.query<TenderHit>(
+    `SELECT id, source, external_id, content_hash, source_url, extra
+       FROM tenders
+      WHERE announcement_number = $1
+        AND (
+          $2::text IS NULL
+          OR contracting_authority_nif = $2
+          OR ($3::text IS NOT NULL AND contracting_authority_name = $3)
+        )
+      ORDER BY CASE WHEN source = 'dados-gov' THEN 0 ELSE 1 END, updated_at DESC
+      LIMIT 1`,
+    [announcementNumber, authorityNif ?? null, authorityName ?? null],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function findTenderBySourceId(client: pg.PoolClient, source: string, externalId: string) {
+  const result = await client.query<TenderHit>(
+    `SELECT id, source, external_id, content_hash, source_url, extra
+       FROM tenders
+      WHERE source = $1 AND external_id = $2`,
+    [source, externalId],
+  );
+  return result.rows[0] ?? null;
+}
+
+function mergeExtra(
+  current: Record<string, unknown> | null | undefined,
+  incoming: Record<string, unknown>,
+  baseId?: string,
+) {
+  const extra = { ...(current ?? {}), ...incoming };
+  if (baseId && /^\d+$/.test(baseId)) extra.baseId = baseId;
+  if (current?.dreUrl && !extra.dreUrl) extra.dreUrl = current.dreUrl;
+  if (current?.pdfUrl && !extra.pdfUrl) extra.pdfUrl = current.pdfUrl;
+  return extra;
+}
+
+function preferDrUrl(
+  current: string | null,
+  incoming: string | null,
+  extra: Record<string, unknown> | null | undefined,
+) {
+  const dre = typeof extra?.dreUrl === "string" ? extra.dreUrl : null;
+  if (dre) return dre;
+  if (current?.includes("diariodarepublica.pt/dr/detalhe")) return current;
+  return incoming ?? current;
+}
+
+async function mergeAnnouncementLinks(
+  client: pg.PoolClient,
+  announcementNumber: string,
+  extra: Record<string, unknown>,
+  sourceUrl: string | null,
+) {
+  const existing = await findTenderByAnnouncement(client, announcementNumber);
+  if (!existing) return;
+  const merged = mergeExtra(existing.extra, extra);
+  const url = preferDrUrl(existing.source_url, sourceUrl, merged);
+  if (url === existing.source_url && JSON.stringify(merged) === JSON.stringify(existing.extra ?? {})) return;
+  await client.query(
+    `UPDATE tenders SET extra = $2::jsonb, source_url = COALESCE($3, source_url), updated_at = now() WHERE id = $1`,
+    [existing.id, JSON.stringify(merged), url],
+  );
+}
+
+async function updateTenderRow(
+  client: pg.PoolClient,
+  id: string,
+  input: {
+    source: string;
+    externalId: string;
+    mapped: MappedTender;
+    hash: string;
+    extra: Record<string, unknown>;
+    sourceUrl: string | null;
+    district?: string | null;
+    municipality?: string | null;
+    deadlineTime?: string | null;
+  },
+) {
+  const mapped = input.mapped;
+  await client.query(
+    `UPDATE tenders SET
+       source = $2,
+       external_id = $3,
+       title = $4,
+       object = $5,
+       contracting_authority_name = COALESCE($6, contracting_authority_name),
+       contracting_authority_nif = COALESCE($7, contracting_authority_nif),
+       procedure_type = COALESCE($8, procedure_type),
+       procedure_label = COALESCE($9, procedure_label),
+       act_type = COALESCE($10, act_type),
+       contract_types = CASE WHEN cardinality($11::text[]) > 0 THEN $11 ELSE contract_types END,
+       cpv_codes = CASE WHEN cardinality($12::text[]) > 0 THEN $12 ELSE cpv_codes END,
+       cpv_labels = CASE WHEN cardinality($13::text[]) > 0 THEN $13 ELSE cpv_labels END,
+       estimated_value = COALESCE($14, estimated_value),
+       publication_date = COALESCE($15, publication_date),
+       deadline = COALESCE($16, deadline),
+       deadline_time = COALESCE($17, deadline_time),
+       district = COALESCE($18, district),
+       municipality = COALESCE($19, municipality),
+       source_url = COALESCE($20, source_url),
+       pieces_url = COALESCE($21, pieces_url),
+       announcement_number = COALESCE($22, announcement_number),
+       construction_relevant = $23,
+       content_hash = $24,
+       extra = $25::jsonb,
+       updated_at = now()
+     WHERE id = $1`,
+    [
+      id,
+      input.source,
+      input.externalId,
+      mapped.title,
+      mapped.object,
+      mapped.authorityName,
+      mapped.authorityNif,
+      mapped.procedureType,
+      mapped.procedureLabel,
+      mapped.actType,
+      mapped.contractTypes,
+      mapped.cpvCodes,
+      mapped.cpvLabels,
+      mapped.estimatedValue,
+      mapped.publicationDate,
+      mapped.deadline,
+      input.deadlineTime ?? null,
+      input.district ?? null,
+      input.municipality ?? null,
+      input.sourceUrl,
+      mapped.piecesUrl,
+      mapped.announcementNumber,
+      mapped.constructionRelevant,
+      input.hash,
+      JSON.stringify(input.extra),
+    ],
+  );
+  await client.query(`DELETE FROM tender_alvara_requirements WHERE tender_id = $1 AND inferred`, [id]);
+  for (const item of mapped.alvara) {
+    await client.query(
+      `INSERT INTO tender_alvara_requirements (tender_id, subcategory_id, classe, inferred)
+       VALUES ($1, $2, NULL, true)
+       ON CONFLICT (tender_id, subcategory_id) DO NOTHING`,
+      [id, item.subcategoryId],
+    );
+  }
+}
+
+export async function upsertMappedTender(
+  client: pg.PoolClient,
+  input: {
+    source: string;
+    mapped: MappedTender;
+    hash: string;
+    runId: string;
+    district?: string | null;
+    municipality?: string | null;
+    deadlineTime?: string | null;
+  },
+): Promise<"new" | "updated" | "unchanged" | "failed"> {
+  const mapped = input.mapped;
+  const existing = (await findTenderBySourceId(client, input.source, mapped.externalId))
+    ?? (mapped.announcementNumber
+      ? await findTenderByAnnouncement(client, mapped.announcementNumber, mapped.authorityNif, mapped.authorityName)
+      : null);
+  if (existing?.content_hash === input.hash && existing.source === input.source) return "unchanged";
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO base_snapshots (source, external_id, content_hash, payload, run_id)
+       VALUES ($1, $2, $3, $4::jsonb, $5)
+       ON CONFLICT (source, external_id, content_hash) DO NOTHING`,
+      [input.source, mapped.externalId, input.hash, JSON.stringify(mapped), input.runId],
+    );
+    if (existing) {
+      const keepDadosGov = existing.source === "dados-gov";
+      await updateTenderRow(client, existing.id, {
+        source: keepDadosGov ? existing.source : input.source,
+        externalId: keepDadosGov ? existing.external_id : mapped.externalId,
+        mapped: keepDadosGov
+          ? {
+              ...mapped,
+              title: mapped.title,
+              // Keep richer BASE identifiers; DR still refreshes descriptive fields when present.
+            }
+          : mapped,
+        hash: input.hash,
+        extra: mergeExtra(existing.extra, mapped.extra, keepDadosGov ? existing.external_id : undefined),
+        sourceUrl: preferDrUrl(existing.source_url, mapped.sourceUrl, mapped.extra),
+        district: input.district,
+        municipality: input.municipality,
+        deadlineTime: input.deadlineTime,
+      });
+      await client.query("COMMIT");
+      return "updated";
+    }
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO tenders (
+         source, external_id, title, object, contracting_authority_name, contracting_authority_nif,
+         procedure_type, procedure_label, act_type, contract_types, cpv_codes, cpv_labels,
+         estimated_value, publication_date, deadline, deadline_time, district, municipality,
+         source_url, pieces_url, announcement_number, required_documents, lots,
+         construction_relevant, content_hash, extra
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6,
+         $7, $8, $9, $10, $11, $12,
+         $13, $14, $15, $16, $17, $18,
+         $19, $20, $21, $22, $23::jsonb,
+         $24, $25, $26::jsonb
+       )
+       RETURNING id`,
+      [
+        input.source,
+        mapped.externalId,
+        mapped.title,
+        mapped.object,
+        mapped.authorityName,
+        mapped.authorityNif,
+        mapped.procedureType,
+        mapped.procedureLabel,
+        mapped.actType,
+        mapped.contractTypes,
+        mapped.cpvCodes,
+        mapped.cpvLabels,
+        mapped.estimatedValue,
+        mapped.publicationDate,
+        mapped.deadline,
+        input.deadlineTime ?? null,
+        input.district ?? null,
+        input.municipality ?? null,
+        mapped.sourceUrl,
+        mapped.piecesUrl,
+        mapped.announcementNumber,
+        mapped.requiredDocuments,
+        JSON.stringify(mapped.lots),
+        mapped.constructionRelevant,
+        input.hash,
+        JSON.stringify(mapped.extra),
+      ],
+    );
+    const tenderId = inserted.rows[0].id;
+    for (const item of mapped.alvara) {
+      await client.query(
+        `INSERT INTO tender_alvara_requirements (tender_id, subcategory_id, classe, inferred)
+         VALUES ($1, $2, NULL, true)
+         ON CONFLICT (tender_id, subcategory_id) DO NOTHING`,
+        [tenderId, item.subcategoryId],
+      );
+    }
+    await client.query("COMMIT");
+    return "new";
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("dr record failed", mapped.externalId, error instanceof Error ? error.message : error);
     return "failed";
   }
 }

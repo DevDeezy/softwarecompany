@@ -23,7 +23,9 @@ stamp() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
     set +a
   fi
   fail=0
+  docker compose run --no-deps --rm ingestion sync || fail=1
   docker compose run --no-deps --rm ingestion contracts || fail=1
+  docker compose run --no-deps --rm ingestion dr --days 7 || fail=1
   if ! docker compose run --no-deps --rm ingestion contracts --portal --days 7; then
     fail=1
     echo "[$(stamp)] portal contracts stopped; not starting the announcement catch-up"

@@ -92,6 +92,9 @@ export type Tender = {
   obligations: string[]
   lots?: string[]
   platform: string
+  sourceUrl?: string | null
+  pdfUrl?: string | null
+  baseUrl?: string | null
 }
 
 export type AlertRule = {

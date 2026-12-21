@@ -42,6 +42,8 @@ type RemoteTender = {
   deadlineTime: string | null
   constructionRelevant: boolean
   sourceUrl: string | null
+  pdfUrl: string | null
+  baseUrl: string | null
   announcementNumber: string | null
   alvara: { subcategoryId: string; classe: number | null; inferred: boolean }[]
 }
@@ -267,9 +269,29 @@ export async function fetchRemoteTender(id: string) {
     deadlineTime: (body.tender.deadline_time as string | null) ?? null,
     constructionRelevant: Boolean(body.tender.construction_relevant),
     sourceUrl: (body.tender.source_url as string | null) ?? null,
+    pdfUrl: pdfFromTender(body.tender),
+    baseUrl: baseFromTender(body.tender),
     announcementNumber: (body.tender.announcement_number as string | null) ?? null,
     alvara: (body.tender.alvara as RemoteTender["alvara"]) ?? [],
   })
+}
+
+function extraRecord(tender: Record<string, unknown>) {
+  return tender.extra && typeof tender.extra === "object" ? (tender.extra as Record<string, unknown>) : {}
+}
+
+function pdfFromTender(tender: Record<string, unknown>) {
+  const extra = extraRecord(tender)
+  if (typeof extra.pdfUrl === "string" && extra.pdfUrl) return extra.pdfUrl
+  const source = typeof tender.source_url === "string" ? tender.source_url : ""
+  return source.includes(".pdf") ? source : null
+}
+
+function baseFromTender(tender: Record<string, unknown>) {
+  const extra = extraRecord(tender)
+  const candidates = [extra.baseId, tender.source === "dados-gov" ? tender.external_id : null]
+  const id = candidates.map((value) => String(value ?? "").trim()).find((value) => /^\d+$/.test(value))
+  return id ? `https://www.base.gov.pt/Base4/pt/detalhe/?type=anuncios&id=${encodeURIComponent(id)}` : null
 }
 
 function day(value: string | null, fallback: string) {
@@ -315,5 +337,8 @@ function toUiTender(row: RemoteTender): Tender {
     penalties: "Ver caderno de encargos",
     obligations: [],
     platform: row.sourceUrl ?? "BASE",
+    sourceUrl: row.sourceUrl,
+    pdfUrl: row.pdfUrl,
+    baseUrl: row.baseUrl,
   }
 }
