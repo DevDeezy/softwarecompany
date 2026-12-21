@@ -60,6 +60,7 @@ export function TenderList() {
   const [qInput, setQInput] = useState(DEFAULT_FILTERS.q)
   const [debouncedQ, setDebouncedQ] = useState(DEFAULT_FILTERS.q)
   const [cpvCodes, setCpvCodes] = useState<string[]>([])
+  const [includeSubcodes, setIncludeSubcodes] = useState(true)
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
   const pageResetArmed = useRef(false)
@@ -80,14 +81,18 @@ export function TenderList() {
     setQInput(initialUrl.filters.q)
     setDebouncedQ(initialUrl.filters.q)
     setCpvCodes(parseCpvList(initialUrl.cpv))
+    setIncludeSubcodes(initialUrl.includeSubcodes)
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
 
   useEffect(() => {
     if (!ready) return
-    writeManagedQuery(TENDER_QUERY_KEYS, tenderQueryValues({ ...filters, q: debouncedQ }, cpvCodes.join(","), page))
-  }, [ready, debouncedQ, cpvCodes, filters, page])
+    writeManagedQuery(
+      TENDER_QUERY_KEYS,
+      tenderQueryValues({ ...filters, q: debouncedQ }, cpvCodes.join(","), page, includeSubcodes),
+    )
+  }, [ready, debouncedQ, cpvCodes, filters, page, includeSubcodes])
 
   useEffect(() => {
     if (!ready) return
@@ -99,7 +104,8 @@ export function TenderList() {
   }, [
     ready,
     debouncedQ,
-    cpvCodes.join(","),
+    [...cpvCodes].sort().join(","),
+    includeSubcodes,
     filters.categoryId,
     filters.subcategoryId,
     filters.contractType,
@@ -124,6 +130,7 @@ export function TenderList() {
     fetchRemoteTenders({
       q: debouncedQ || undefined,
       cpv: cpvCodes.length ? cpvCodes : undefined,
+      cpvSub: includeSubcodes ? undefined : "0",
       alvaraCategory: alvara,
       deadlineTo: filters.deadlineUntil || undefined,
       contractType: filters.contractType !== "todos" ? filters.contractType : undefined,
@@ -153,7 +160,7 @@ export function TenderList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, debouncedQ, cpvCodes, filters, page])
+  }, [remote, ready, debouncedQ, cpvCodes, includeSubcodes, filters, page])
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
@@ -208,7 +215,12 @@ export function TenderList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <CpvField value={cpvCodes} onChange={setCpvCodes} />
+          <CpvField
+            value={cpvCodes}
+            onChange={setCpvCodes}
+            includeSubcodes={includeSubcodes}
+            onIncludeSubcodesChange={setIncludeSubcodes}
+          />
           <FieldSelect
             label="Categoria de alvará"
             value={filters.categoryId}
@@ -305,6 +317,7 @@ export function TenderList() {
                 setQInput("")
                 setDebouncedQ("")
                 setCpvCodes([])
+                setIncludeSubcodes(true)
                 setPage(1)
               }}
             >

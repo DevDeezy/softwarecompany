@@ -22,15 +22,32 @@ export function cpvPrefix(value: string | null | undefined): string | null {
   return digits;
 }
 
-/** Reads repeated `cpv` params and comma lists, as normalised prefixes. */
+/** Eight-digit stem, without the check digit. Used when subcodes stay out of the match. */
+export function cpvExactStem(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const compact = value.trim().replace(/\s+/g, "");
+  if (!compact) return null;
+  const withCheck = compact.match(/^(\d{8})-(\d)$/);
+  let digits = withCheck ? withCheck[1] : compact.replace(/\D/g, "");
+  if (digits.length < 2) return null;
+  if (digits.length > 8) digits = digits.slice(0, 8);
+  return digits;
+}
+
+/**
+ * Reads repeated `cpv` params and comma lists.
+ * `cpvSub=0` keeps each code exact. Otherwise a division such as 45000000-7
+ * becomes the prefix 45 so the descendants match too.
+ */
 export function cpvPrefixesFromQuery(query: string): string[] {
   const params = new URLSearchParams(query);
+  const exact = params.get("cpvSub") === "0";
   const prefixes: string[] = [];
   for (const value of params.getAll("cpv")) {
     for (const part of value.split(",")) {
-      const prefix = cpvPrefix(part);
+      const prefix = exact ? cpvExactStem(part) : cpvPrefix(part);
       if (prefix && !prefixes.includes(prefix)) prefixes.push(prefix);
-      if (prefixes.length >= 40) return prefixes;
+      if (prefixes.length >= 200) return prefixes;
     }
   }
   return prefixes;

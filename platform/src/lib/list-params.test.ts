@@ -57,7 +57,9 @@ test("contract dates, price and sort survive the query string", () => {
     dateTo: "2026-06-01",
     sort: "price-asc",
     page: 2,
+    includeSubcodes: true,
   })
+  assert.equal(readContractQuery("?cpv=45000000-7&cpvSub=0").includeSubcodes, false)
   const values = contractQueryValues(query)
   assert.equal(readContractQuery(new URLSearchParams(values).toString()).sort, "price-asc")
   assert.equal(contractQueryValues(readContractQuery("")).ordem, "")

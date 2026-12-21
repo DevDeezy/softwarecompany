@@ -12,7 +12,7 @@ import {
 import type { TenderFilters } from "@/lib/queries"
 import { replaceVisit } from "@/lib/nav-history"
 
-export type TenderListUrl = { filters: TenderFilters; cpv: string; page: number }
+export type TenderListUrl = { filters: TenderFilters; cpv: string; page: number; includeSubcodes: boolean }
 
 export function readTenderListUrl(): TenderListUrl {
   return readTenderQuery(window.location.search)

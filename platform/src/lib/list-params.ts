@@ -14,6 +14,7 @@ export const TENDER_QUERY_KEYS = [
   "prazo",
   "ordem",
   "page",
+  "cpvSub",
 ] as const
 
 export const CONTRACT_QUERY_KEYS = [
@@ -27,6 +28,7 @@ export const CONTRACT_QUERY_KEYS = [
   "ate",
   "ordem",
   "page",
+  "cpvSub",
 ] as const
 
 export type ContractListQuery = {
@@ -40,6 +42,7 @@ export type ContractListQuery = {
   dateTo: string
   sort: string
   page: number
+  includeSubcodes: boolean
 }
 
 const CONTRACT_SORTS = new Set(["published-desc", "price-desc", "price-asc", "signed-desc"])
@@ -95,12 +98,13 @@ function kept(params: URLSearchParams, key: string, fallback: string, allowed?: 
   return value
 }
 
-export function readTenderQuery(search: string): { filters: TenderFilters; cpv: string; page: number } {
+export function readTenderQuery(search: string): { filters: TenderFilters; cpv: string; page: number; includeSubcodes: boolean } {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search)
   const q = params.get("q")?.trim() ?? ""
   return {
     cpv: params.get("cpv")?.trim() ?? "",
     page: pageFrom(params),
+    includeSubcodes: params.get("cpvSub") !== "0",
     filters: {
       ...DEFAULT_FILTERS,
       q,
@@ -117,7 +121,7 @@ export function readTenderQuery(search: string): { filters: TenderFilters; cpv: 
   }
 }
 
-export function tenderQueryValues(filters: TenderFilters, cpv: string, page: number): Record<string, string> {
+export function tenderQueryValues(filters: TenderFilters, cpv: string, page: number, includeSubcodes = true): Record<string, string> {
   return {
     q: filters.q.trim(),
     cpv: cpv.trim(),
@@ -131,6 +135,7 @@ export function tenderQueryValues(filters: TenderFilters, cpv: string, page: num
     prazo: filters.deadlineUntil.trim(),
     ordem: filters.sort !== "prazo" ? filters.sort : "",
     page: page > 1 ? String(page) : "",
+    cpvSub: includeSubcodes ? "" : "0",
   }
 }
 
@@ -147,6 +152,7 @@ export function readContractQuery(search: string): ContractListQuery {
     dateTo: params.get("ate")?.trim() ?? "",
     sort: kept(params, "ordem", "published-desc", CONTRACT_SORTS),
     page: pageFrom(params),
+    includeSubcodes: params.get("cpvSub") !== "0",
   }
 }
 
@@ -162,6 +168,7 @@ export function contractQueryValues(query: ContractListQuery): Record<string, st
     ate: query.dateTo.trim(),
     ordem: query.sort !== "published-desc" ? query.sort : "",
     page: query.page > 1 ? String(query.page) : "",
+    cpvSub: query.includeSubcodes ? "" : "0",
   }
 }
 

@@ -203,6 +203,7 @@ export type TenderQuery = {
   q?: string
   region?: string
   cpv?: string | string[]
+  cpvSub?: string
   alvaraCategory?: string
   deadlineFrom?: string
   deadlineTo?: string
@@ -291,6 +292,7 @@ export type ContractQuery = {
   contractType?: string
   announcement?: string
   cpv?: string | string[]
+  cpvSub?: string
   minPrice?: string
   maxPrice?: string
   dateFrom?: string

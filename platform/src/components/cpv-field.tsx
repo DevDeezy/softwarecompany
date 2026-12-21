@@ -6,58 +6,24 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Switch } from "@/components/ui/switch"
 import { withBasePath } from "@/lib/base-path"
+import {
+  buildCpvTree,
+  compactSelection,
+  cpvCheckState,
+  toggleCpv,
+  type CpvCatalog,
+  type CpvCheck,
+  type CpvNode,
+} from "@/lib/cpv-selection"
 
-type CpvNode = {
-  code: string
-  stem: string
-  label: string
-  level: number
-  children: CpvNode[]
-}
+export { buildCpvTree }
 
-type Catalog = {
-  roots: CpvNode[]
-  flat: CpvNode[]
-  byCode: Map<string, CpvNode>
-}
-
-let catalogPromise: Promise<Catalog> | null = null
+let catalogPromise: Promise<CpvCatalog> | null = null
 
 function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-}
-
-function parentStem(stem: string, level: number, nodes: Map<string, CpvNode>) {
-  for (let length = level - 1; length >= 2; length -= 1) {
-    const candidate = stem.slice(0, length) + "0".repeat(8 - length)
-    const found = nodes.get(candidate)
-    if (found) return found
-  }
-  return null
-}
-
-export function buildCpvTree(rows: [string, string, number][]): Catalog {
-  const nodes = new Map<string, CpvNode>()
-  for (const [code, label, level] of rows) {
-    const stem = code.split("-")[0] ?? code
-    nodes.set(stem, { code, stem, label, level, children: [] })
-  }
-  const roots: CpvNode[] = []
-  for (const node of nodes.values()) {
-    const parent = parentStem(node.stem, node.level, nodes)
-    if (parent) parent.children.push(node)
-    else roots.push(node)
-  }
-  const byCode = new Map<string, CpvNode>()
-  const flat: CpvNode[] = []
-  const visit = (node: CpvNode) => {
-    byCode.set(node.code, node)
-    flat.push(node)
-    node.children.forEach(visit)
-  }
-  roots.forEach(visit)
-  return { roots, flat, byCode }
 }
 
 function loadCatalog() {
@@ -73,13 +39,18 @@ function loadCatalog() {
 export function CpvField({
   value,
   onChange,
+  includeSubcodes = true,
+  onIncludeSubcodesChange,
 }: {
   value: string[]
   onChange: (value: string[]) => void
+  includeSubcodes?: boolean
+  onIncludeSubcodesChange?: (value: boolean) => void
 }) {
   const listId = useId()
+  const toggleId = useId()
   const [open, setOpen] = useState(false)
-  const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [catalog, setCatalog] = useState<CpvCatalog | null>(null)
   const [error, setError] = useState("")
   const [query, setQuery] = useState("")
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -100,19 +71,29 @@ export function CpvField({
     }
   }, [open, value.length])
 
+  useEffect(() => {
+    if (!catalog || !includeSubcodes) return
+    const next = compactSelection(catalog, value)
+    if (next.length === value.length && next.every((code, index) => code === value[index])) return
+    onChange(next)
+  }, [catalog, includeSubcodes, onChange, value])
+
   const needle = query.trim()
   const matches = useMemo(() => {
     if (!catalog || needle.length < 2) return []
     const folded = fold(needle)
     const digits = needle.replace(/\D/g, "")
-    return catalog.flat.filter((node) => {
-      if (digits.length >= 2 && node.stem.startsWith(digits)) return true
-      return fold(node.label).includes(folded)
-    }).slice(0, 80)
+    return catalog.flat
+      .filter((node) => {
+        if (digits.length >= 2 && node.stem.startsWith(digits)) return true
+        return fold(node.label).includes(folded)
+      })
+      .slice(0, 80)
   }, [catalog, needle])
 
   function toggle(code: string) {
-    onChange(selected.has(code) ? value.filter((item) => item !== code) : [...value, code])
+    if (!catalog) return
+    onChange(toggleCpv(catalog, value, code, includeSubcodes))
   }
 
   function toggleExpanded(code: string) {
@@ -122,6 +103,10 @@ export function CpvField({
       else next.add(code)
       return next
     })
+  }
+
+  function setIncludeSubcodes(next: boolean) {
+    onIncludeSubcodesChange?.(next)
   }
 
   return (
@@ -138,7 +123,9 @@ export function CpvField({
             />
           }
         >
-          <span className="truncate">{value.length === 0 ? "Todos os códigos" : `${value.length} selecionado${value.length === 1 ? "" : "s"}`}</span>
+          <span className="truncate">
+            {value.length === 0 ? "Todos os códigos" : `${value.length} selecionado${value.length === 1 ? "" : "s"}`}
+          </span>
           <ChevronRight className="size-3.5 rotate-90 text-muted-foreground" />
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(36rem,calc(100vw-2rem))] gap-2 p-3">
@@ -150,15 +137,44 @@ export function CpvField({
             autoComplete="off"
             className="h-8"
           />
+          <div className="flex items-center justify-between gap-3 rounded-md bg-muted/60 px-2 py-1.5">
+            <Label htmlFor={toggleId} className="text-sm font-medium">
+              Incluir subcódigos
+            </Label>
+            <Switch
+              id={toggleId}
+              checked={includeSubcodes}
+              onCheckedChange={(checked) => setIncludeSubcodes(checked === true)}
+              aria-label="Incluir subcódigos"
+            />
+          </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           {!catalog && !error ? <p className="text-xs text-muted-foreground">A carregar os 9 454 códigos…</p> : null}
           <div id={listId} className="max-h-80 overflow-auto" role="tree">
             {needle.length >= 2
               ? matches.map((node) => (
-                  <CpvRow key={node.code} node={node} depth={0} selected={selected} expanded={expanded} searching onToggle={toggle} onExpand={toggleExpanded} />
+                  <CpvRow
+                    key={node.code}
+                    node={node}
+                    depth={0}
+                    state={cpvCheckState(node, selected, includeSubcodes)}
+                    expanded={expanded}
+                    searching
+                    onToggle={toggle}
+                    onExpand={toggleExpanded}
+                  />
                 ))
               : catalog?.roots.map((node) => (
-                  <CpvBranch key={node.code} node={node} depth={0} selected={selected} expanded={expanded} onToggle={toggle} onExpand={toggleExpanded} />
+                  <CpvBranch
+                    key={node.code}
+                    node={node}
+                    depth={0}
+                    selected={selected}
+                    includeSubcodes={includeSubcodes}
+                    expanded={expanded}
+                    onToggle={toggle}
+                    onExpand={toggleExpanded}
+                  />
                 ))}
             {needle.length >= 2 && catalog && matches.length === 0 ? (
               <p className="px-1 py-2 text-xs text-muted-foreground">Nenhum código corresponde.</p>
@@ -176,21 +192,25 @@ export function CpvField({
       </Popover>
       {value.length > 0 ? (
         <ul className="flex flex-wrap gap-1">
-          {value.map((code) => (
-            <li key={code}>
-              <button
-                type="button"
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-left text-xs"
-                onClick={() => toggle(code)}
-              >
-                <span className="truncate">
-                  <span className="font-medium">{code}</span>
-                  {catalog?.byCode.get(code) ? ` ${catalog.byCode.get(code)?.label}` : ""}
-                </span>
-                <X className="size-3 shrink-0" />
-              </button>
-            </li>
-          ))}
+          {value.map((code) => {
+            const node = catalog?.byCode.get(code)
+            const subtree = Boolean(includeSubcodes && node && node.children.length > 0)
+            return (
+              <li key={code}>
+                <button
+                  type="button"
+                  className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-left text-xs"
+                  onClick={() => toggle(code)}
+                >
+                  <span className="truncate">
+                    <span className="font-medium">{code}</span>
+                    {subtree ? " (+subcódigos)" : node ? ` ${node.label}` : ""}
+                  </span>
+                  <X className="size-3 shrink-0" />
+                </button>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
     </div>
@@ -201,6 +221,7 @@ function CpvBranch({
   node,
   depth,
   selected,
+  includeSubcodes,
   expanded,
   onToggle,
   onExpand,
@@ -208,6 +229,7 @@ function CpvBranch({
   node: CpvNode
   depth: number
   selected: Set<string>
+  includeSubcodes: boolean
   expanded: Set<string>
   onToggle: (code: string) => void
   onExpand: (code: string) => void
@@ -215,10 +237,26 @@ function CpvBranch({
   const isOpen = expanded.has(node.code)
   return (
     <>
-      <CpvRow node={node} depth={depth} selected={selected} expanded={expanded} onToggle={onToggle} onExpand={onExpand} />
+      <CpvRow
+        node={node}
+        depth={depth}
+        state={cpvCheckState(node, selected, includeSubcodes)}
+        expanded={expanded}
+        onToggle={onToggle}
+        onExpand={onExpand}
+      />
       {isOpen
         ? node.children.map((child) => (
-            <CpvBranch key={child.code} node={child} depth={depth + 1} selected={selected} expanded={expanded} onToggle={onToggle} onExpand={onExpand} />
+            <CpvBranch
+              key={child.code}
+              node={child}
+              depth={depth + 1}
+              selected={selected}
+              includeSubcodes={includeSubcodes}
+              expanded={expanded}
+              onToggle={onToggle}
+              onExpand={onExpand}
+            />
           ))
         : null}
     </>
@@ -228,7 +266,7 @@ function CpvBranch({
 function CpvRow({
   node,
   depth,
-  selected,
+  state,
   expanded,
   searching,
   onToggle,
@@ -236,7 +274,7 @@ function CpvRow({
 }: {
   node: CpvNode
   depth: number
-  selected: Set<string>
+  state: CpvCheck
   expanded: Set<string>
   searching?: boolean
   onToggle: (code: string) => void
@@ -244,9 +282,20 @@ function CpvRow({
 }) {
   const hasChildren = !searching && node.children.length > 0
   return (
-    <div className="flex items-start gap-1 rounded-md py-0.5 hover:bg-muted" style={{ paddingLeft: depth * 12 }} role="treeitem" aria-expanded={hasChildren ? expanded.has(node.code) : undefined}>
+    <div
+      className="flex items-start gap-1 rounded-md py-0.5 hover:bg-muted"
+      style={{ paddingLeft: depth * 12 }}
+      role="treeitem"
+      aria-expanded={hasChildren ? expanded.has(node.code) : undefined}
+      aria-selected={state === "on"}
+    >
       {hasChildren ? (
-        <button type="button" className="mt-0.5 rounded p-0.5" aria-label={expanded.has(node.code) ? "Fechar" : "Abrir"} onClick={() => onExpand(node.code)}>
+        <button
+          type="button"
+          className="mt-0.5 rounded p-0.5"
+          aria-label={expanded.has(node.code) ? "Fechar" : "Abrir"}
+          onClick={() => onExpand(node.code)}
+        >
           <ChevronRight className={`size-3.5 transition-transform ${expanded.has(node.code) ? "rotate-90" : ""}`} />
         </button>
       ) : (
@@ -256,7 +305,11 @@ function CpvRow({
         <input
           type="checkbox"
           className="mt-1"
-          checked={selected.has(node.code)}
+          checked={state === "on"}
+          ref={(element) => {
+            if (element) element.indeterminate = state === "mixed"
+          }}
+          aria-checked={state === "mixed" ? "mixed" : state === "on"}
           onChange={() => onToggle(node.code)}
         />
         <span className="min-w-0">

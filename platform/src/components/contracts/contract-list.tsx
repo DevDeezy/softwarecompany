@@ -24,6 +24,7 @@ export function ContractList() {
   const [qInput, setQInput] = useState("")
   const [q, setQ] = useState("")
   const [cpvCodes, setCpvCodes] = useState<string[]>([])
+  const [includeSubcodes, setIncludeSubcodes] = useState(true)
   const [contractType, setContractType] = useState("todos")
   const [procedure, setProcedure] = useState("")
   const [minPrice, setMinPrice] = useState("")
@@ -50,6 +51,7 @@ export function ContractList() {
     setQInput(initialUrl.q)
     setQ(initialUrl.q)
     setCpvCodes(parseCpvList(initialUrl.cpv))
+    setIncludeSubcodes(initialUrl.includeSubcodes)
     setContractType(initialUrl.contractType)
     setProcedure(initialUrl.procedure)
     setMinPrice(initialUrl.minPrice)
@@ -76,9 +78,10 @@ export function ContractList() {
         dateTo,
         sort,
         page,
+        includeSubcodes,
       }),
     )
-  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page, includeSubcodes])
 
   useEffect(() => {
     if (!ready) return
@@ -87,7 +90,7 @@ export function ContractList() {
       return
     }
     setPage(1)
-  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+  }, [ready, q, [...cpvCodes].sort().join(","), includeSubcodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
 
   useEffect(() => {
     if (!remote || !ready) return
@@ -96,6 +99,7 @@ export function ContractList() {
     fetchRemoteContracts({
       q: q || undefined,
       cpv: cpvCodes.length ? cpvCodes : undefined,
+      cpvSub: includeSubcodes ? undefined : "0",
       contractType: contractType !== "todos" ? contractType : undefined,
       procedure: procedure || undefined,
       minPrice: minPrice || undefined,
@@ -124,7 +128,7 @@ export function ContractList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+  }, [remote, ready, q, cpvCodes, includeSubcodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
   if (!remote) {
     return (
@@ -155,7 +159,12 @@ export function ContractList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <CpvField value={cpvCodes} onChange={setCpvCodes} />
+          <CpvField
+            value={cpvCodes}
+            onChange={setCpvCodes}
+            includeSubcodes={includeSubcodes}
+            onIncludeSubcodesChange={setIncludeSubcodes}
+          />
           <FieldSelect
             label="Tipo de contrato"
             value={contractType}
@@ -206,6 +215,7 @@ export function ContractList() {
               setQInput("")
               setQ("")
               setCpvCodes([])
+              setIncludeSubcodes(true)
               setContractType("todos")
               setProcedure("")
               setMinPrice("")

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpvPrefix, cpvPrefixesFromQuery, cpvSuggestionParts } from "./cpv.js";
+import { cpvExactStem, cpvPrefix, cpvPrefixesFromQuery, cpvSuggestionParts } from "./cpv.js";
 
 test("CPV prefix keeps a short code and drops the check digit", () => {
   assert.equal(cpvPrefix("45"), "45");
@@ -29,4 +29,6 @@ test("repeated and comma-separated cpv params become prefixes", () => {
   assert.deepEqual(cpvPrefixesFromQuery("cpv=45000000-7&cpv=72000000-5"), ["45", "72"]);
   assert.deepEqual(cpvPrefixesFromQuery("q=ponte&cpv=45110000-1,03115110"), ["4511", "0311511"]);
   assert.deepEqual(cpvPrefixesFromQuery("q=ponte"), []);
+  assert.deepEqual(cpvPrefixesFromQuery("cpv=45000000-7&cpvSub=0"), ["45000000"]);
+  assert.equal(cpvExactStem("03100000-2"), "03100000");
 });
