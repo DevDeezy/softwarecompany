@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
+import { BackLink } from "@/components/shell/back-link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -88,9 +89,9 @@ export function ProposalEditor({ id }: { id: string }) {
         <p className="mt-2 text-sm text-muted-foreground">
           {missing ? "Esta proposta não está nesta conta." : "A ler a proposta guardada."}
         </p>
-        <Link href="/propostas" className="mt-4 inline-block text-sm underline">
+        <BackLink fallback="/propostas/" className="mt-4 inline-block text-sm underline">
           Voltar às propostas
-        </Link>
+        </BackLink>
       </div>
     )
   }
@@ -113,12 +114,12 @@ export function ProposalEditor({ id }: { id: string }) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div>
-        <Link
-          href="/propostas"
+        <BackLink
+          fallback="/propostas/"
           className="text-sm text-muted-foreground underline-offset-4 hover:underline"
         >
           Voltar às propostas
-        </Link>
+        </BackLink>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-3xl tracking-tight">{proposal.title}</h1>
           <StatusPill tone={toneForProposal(proposal.status)}>

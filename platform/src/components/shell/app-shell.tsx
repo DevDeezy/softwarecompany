@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 import {
   Bell,
   FilePenLine,
@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from "lucide-react"
 import { Mark } from "@/components/mark"
+import { BackButton } from "@/components/shell/back-link"
 import { ShellFallback } from "@/components/shell/fallback"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { recordVisit } from "@/lib/nav-history"
 import { planAtLeast } from "@/lib/permissions"
 import { fetchLiveAlerts, isRemoteEnabled } from "@/lib/remote-api"
 import { readAccount, readToken } from "@/lib/session"
@@ -115,7 +117,9 @@ function NavLinks({
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const router = useRouter()
+  const popQueued = useRef(false)
   const {
     ready,
     user,
@@ -129,6 +133,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (ready && !user) router.replace("/")
   }, [ready, user, router])
+
+  useEffect(() => {
+    const onPop = () => {
+      popQueued.current = true
+    }
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  useEffect(() => {
+    const popped = popQueued.current
+    popQueued.current = false
+    recordVisit(`${pathname}${window.location.search}`, popped)
+  }, [pathname, searchParams])
 
   useEffect(() => {
     const onShow = (event: PageTransitionEvent) => {
@@ -244,6 +262,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </SheetContent>
           </Sheet>
+
+          <BackButton pathname={pathname} />
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{titleFor(pathname)}</p>

@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatDateShort, formatEUR } from "@/lib/format"
 import { baseContractUrl, contractPath } from "@/lib/paths"
-import { parseCpvList, useListUrl, usePublishListUrl } from "@/lib/list-url"
+import { CONTRACT_QUERY_KEYS, contractQueryValues, parseCpvList } from "@/lib/list-params"
+import { useContractListUrl, writeManagedQuery } from "@/lib/list-url"
 import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 import { CONTRACT_LABELS } from "@/mock/taxonomy"
 
@@ -33,7 +34,7 @@ export function ContractList() {
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
   const pageResetArmed = useRef(false)
-  const initialUrl = useListUrl()
+  const initialUrl = useContractListUrl()
   const [rows, setRows] = useState<RemoteContract[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -46,12 +47,38 @@ export function ContractList() {
 
   useEffect(() => {
     if (!initialUrl) return
+    setQInput(initialUrl.q)
+    setQ(initialUrl.q)
     setCpvCodes(parseCpvList(initialUrl.cpv))
+    setContractType(initialUrl.contractType)
+    setProcedure(initialUrl.procedure)
+    setMinPrice(initialUrl.minPrice)
+    setMaxPrice(initialUrl.maxPrice)
+    setDateFrom(initialUrl.dateFrom)
+    setDateTo(initialUrl.dateTo)
+    setSort(initialUrl.sort)
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
 
-  usePublishListUrl(cpvCodes.join(","), page, ready)
+  useEffect(() => {
+    if (!ready) return
+    writeManagedQuery(
+      CONTRACT_QUERY_KEYS,
+      contractQueryValues({
+        q,
+        cpv: cpvCodes.join(","),
+        contractType,
+        procedure,
+        minPrice,
+        maxPrice,
+        dateFrom,
+        dateTo,
+        sort,
+        page,
+      }),
+    )
+  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
   useEffect(() => {
     if (!ready) return

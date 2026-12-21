@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import Link from "next/link"
+import { BackLink } from "@/components/shell/back-link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { DetailSection } from "@/lib/record-details"
 import { LocationMap, type MapLocation } from "@/components/records/location-map"
@@ -30,9 +30,9 @@ export function DetailView({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div>
-        <Link href={backHref} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+        <BackLink fallback={backHref} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
           {backLabel}
-        </Link>
+        </BackLink>
         {kicker ? (
           <p className="mt-3 text-xs font-medium tracking-[0.16em] text-copper uppercase">{kicker}</p>
         ) : null}

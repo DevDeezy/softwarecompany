@@ -1,46 +1,52 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { withBasePath } from "@/lib/base-path"
+import {
+  applyManagedQuery,
+  normalizeAppHref,
+  readContractQuery,
+  readTenderQuery,
+  type ContractListQuery,
+} from "@/lib/list-params"
+import type { TenderFilters } from "@/lib/queries"
+import { replaceVisit } from "@/lib/nav-history"
 
-export function parseCpvList(value: string) {
-  return value.split(",").map((item) => item.trim()).filter(Boolean)
+export type TenderListUrl = { filters: TenderFilters; cpv: string; page: number }
+
+export function readTenderListUrl(): TenderListUrl {
+  return readTenderQuery(window.location.search)
 }
 
-export function readListUrl() {
-  const params = new URLSearchParams(window.location.search)
-  const page = Number(params.get("page") ?? "1")
-  return {
-    cpv: params.get("cpv") ?? "",
-    page: Number.isInteger(page) && page > 0 ? page : 1,
+export function readContractListUrl(): ContractListQuery {
+  return readContractQuery(window.location.search)
+}
+
+export function writeManagedQuery(keys: readonly string[], values: Record<string, string>) {
+  const nextParams = applyManagedQuery(new URLSearchParams(window.location.search), keys, values)
+  const path = normalizeAppHref(window.location.pathname)
+  const query = nextParams.toString()
+  const next = normalizeAppHref(query ? `${path}?${query}` : path)
+  const current = normalizeAppHref(`${window.location.pathname}${window.location.search}`)
+  if (next !== current) {
+    const bare = next === "/" ? "/" : next
+    window.history.replaceState(window.history.state, "", withBasePath(bare))
   }
+  replaceVisit(next)
 }
 
-export function writeListUrl(cpv: string, page: number) {
-  const params = new URLSearchParams(window.location.search)
-  if (cpv) params.set("cpv", cpv)
-  else params.delete("cpv")
-  if (page > 1) params.set("page", String(page))
-  else params.delete("page")
-  const search = params.toString()
-  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (next !== current) window.history.replaceState(null, "", next)
-}
-
-/** Reads `cpv` and `page` once, then keeps them in the address bar. */
-export function useListUrl() {
-  const [initial, setInitial] = useState<{ cpv: string; page: number } | null>(null)
-
+export function useTenderListUrl() {
+  const [initial, setInitial] = useState<TenderListUrl | null>(null)
   useEffect(() => {
-    setInitial(readListUrl())
+    setInitial(readTenderListUrl())
   }, [])
-
   return initial
 }
 
-export function usePublishListUrl(cpv: string, page: number, ready: boolean) {
+export function useContractListUrl() {
+  const [initial, setInitial] = useState<ContractListQuery | null>(null)
   useEffect(() => {
-    if (!ready) return
-    writeListUrl(cpv, page)
-  }, [cpv, page, ready])
+    setInitial(readContractListUrl())
+  }, [])
+  return initial
 }

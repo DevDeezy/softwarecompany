@@ -26,7 +26,8 @@ import {
   tenderStatus,
   type TenderFilters,
 } from "@/lib/queries"
-import { parseCpvList, useListUrl, usePublishListUrl } from "@/lib/list-url"
+import { parseCpvList, TENDER_QUERY_KEYS, tenderQueryValues } from "@/lib/list-params"
+import { useTenderListUrl, writeManagedQuery } from "@/lib/list-url"
 import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
 import type { Tender } from "@/lib/types"
 import {
@@ -62,7 +63,7 @@ export function TenderList() {
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
   const pageResetArmed = useRef(false)
-  const initialUrl = useListUrl()
+  const initialUrl = useTenderListUrl()
   const [rows, setRows] = useState<Tender[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -75,12 +76,18 @@ export function TenderList() {
 
   useEffect(() => {
     if (!initialUrl) return
+    setFilters(initialUrl.filters)
+    setQInput(initialUrl.filters.q)
+    setDebouncedQ(initialUrl.filters.q)
     setCpvCodes(parseCpvList(initialUrl.cpv))
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
 
-  usePublishListUrl(cpvCodes.join(","), page, ready)
+  useEffect(() => {
+    if (!ready) return
+    writeManagedQuery(TENDER_QUERY_KEYS, tenderQueryValues({ ...filters, q: debouncedQ }, cpvCodes.join(","), page))
+  }, [ready, debouncedQ, cpvCodes, filters, page])
 
   useEffect(() => {
     if (!ready) return

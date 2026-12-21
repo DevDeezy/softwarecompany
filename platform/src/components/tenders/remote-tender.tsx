@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
+import { BackLink } from "@/components/shell/back-link"
 import { TenderDetail } from "@/components/tenders/tender-detail"
 import { fetchTenderRecord, isRemoteEnabled } from "@/lib/remote-api"
 
@@ -26,9 +26,9 @@ export function RemoteTender({ id }: { id: string }) {
   return (
     <div className="mx-auto max-w-xl p-8">
       <h1 className="font-heading text-3xl">Concurso não encontrado</h1>
-      <Link href="/concursos" className="mt-4 inline-block text-sm underline">
+      <BackLink fallback="/concursos/" className="mt-4 inline-block text-sm underline">
         Voltar aos concursos
-      </Link>
+      </BackLink>
     </div>
   )
 }
