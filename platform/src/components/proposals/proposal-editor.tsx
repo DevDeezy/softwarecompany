@@ -24,17 +24,15 @@ export function ProposalEditor({ id }: { id: string }) {
   const [remote, setRemote] = useState<Awaited<ReturnType<typeof fetchProposal>>["proposal"] | null>(null)
   const [missing, setMissing] = useState(false)
   useEffect(() => {
-    let cancelled = false
-    fetchProposal(id)
+    const controller = new AbortController()
+    fetchProposal(id, controller.signal)
       .then((body) => {
-        if (!cancelled) setRemote(body.proposal)
+        if (!controller.signal.aborted) setRemote(body.proposal)
       })
       .catch(() => {
-        if (!cancelled) setMissing(true)
+        if (!controller.signal.aborted) setMissing(true)
       })
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [id])
   const proposal = remote
     ? {
@@ -66,21 +64,23 @@ export function ProposalEditor({ id }: { id: string }) {
   const [buffer, setBuffer] = useState<Record<SectionId, string> | null>(null)
   const [bufferFor, setBufferFor] = useState<string | null>(null)
   const [tender, setTender] = useState<Tender | null>(null)
+  const tenderId = remote?.tenderId ?? ""
 
   useEffect(() => {
-    if (!proposal) return
-    let cancelled = false
-    fetchRemoteTender(proposal.tenderId)
+    if (!tenderId) {
+      setTender(null)
+      return
+    }
+    const controller = new AbortController()
+    fetchRemoteTender(tenderId, controller.signal)
       .then((row) => {
-        if (!cancelled) setTender(row)
+        if (!controller.signal.aborted) setTender(row)
       })
       .catch(() => {
-        if (!cancelled) setTender(null)
+        if (!controller.signal.aborted) setTender(null)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [proposal])
+    return () => controller.abort()
+  }, [tenderId])
 
   if (!proposal || !latest) {
     return (

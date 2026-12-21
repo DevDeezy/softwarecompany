@@ -323,9 +323,10 @@ export async function fetchTenderRecord(id: string) {
   return body.tender
 }
 
-export async function fetchRemoteTender(id: string) {
+export async function fetchRemoteTender(id: string, signal?: AbortSignal) {
   const body = await request<{ tender: RemoteTender & Record<string, unknown> }>(
     `/api/v1/tenders/${id}`,
+    { signal },
   )
   return toUiTender({
     id: String(body.tender.id),
@@ -640,7 +641,7 @@ export async function fetchProposals() {
   return request<{ data: { id: string; title: string; status: string; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals")
 }
 
-export async function fetchProposal(id: string) {
+export async function fetchProposal(id: string, signal?: AbortSignal) {
   return request<{ proposal: {
     id: string
     title: string
@@ -648,7 +649,7 @@ export async function fetchProposal(id: string) {
     tenderId: string
     updatedAt: string
     versions: { id: string; versionNumber: number; note: string | null; sections: Record<string, string>; createdAt: string; author: string | null }[]
-  } }>(`/api/v1/proposals/${id}`)
+  } }>(`/api/v1/proposals/${id}`, { signal })
 }
 
 export async function createProposalApi(body: { tenderId: string; title?: string; sections?: Record<string, string>; note?: string }) {
