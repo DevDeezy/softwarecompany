@@ -1,4 +1,5 @@
 import { pool } from "./db.js";
+import { placeFromRecord, resolvePlace } from "./geocode.js";
 import { buildDetail } from "./record-details.js";
 
 export type ContractFilters = {
@@ -122,5 +123,7 @@ export async function contractById(id: string) {
   const row = result.rows[0] as Record<string, unknown> | undefined;
   if (!row) return null;
   const contract = withBaseUrl(row as { externalId: string });
-  return { ...contract, sections: buildDetail(contract, "contract").sections };
+  const sections = buildDetail(contract, "contract").sections;
+  const location = await resolvePlace(placeFromRecord(contract, "contract")).catch(() => null);
+  return { ...contract, sections, location };
 }

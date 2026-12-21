@@ -29,6 +29,7 @@ import {
   updatePasswordHash,
 } from "./password-reset.js";
 import { contractById, searchContracts } from "./contract-query.js";
+import { placeFromRecord, resolvePlace } from "./geocode.js";
 import { buildDetail } from "./record-details.js";
 import { cpvPrefixesFromQuery, suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
@@ -374,6 +375,7 @@ app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, repl
   const snapshot = row.snapshot;
   delete row.snapshot;
   row.sections = buildDetail(row, "tender", snapshot).sections;
+  row.location = await resolvePlace(placeFromRecord(row, "tender")).catch(() => null);
   return { tender: row };
 });
 

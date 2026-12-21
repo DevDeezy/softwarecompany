@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { DetailSection } from "@/lib/record-details"
+import { LocationMap, type MapLocation } from "@/components/records/location-map"
 
 const NAMED_LINKS = new Set(["Ver no BASE", "Diário da República", "PDF do anúncio"])
 
@@ -13,6 +14,7 @@ export function DetailView({
   subtitle,
   badges,
   sections,
+  location,
   children,
 }: {
   backHref: string
@@ -22,6 +24,7 @@ export function DetailView({
   subtitle?: string
   badges?: string[]
   sections: DetailSection[]
+  location?: MapLocation | null
   children?: ReactNode
 }) {
   return (
@@ -71,6 +74,7 @@ export function DetailView({
                   )
                 })}
               </dl>
+              {section.id === "entidades" && location ? <LocationMap location={location} /> : null}
             </CardContent>
           </Card>
         ))}

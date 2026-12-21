@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { DetailView } from "@/components/records/detail-view"
+import { readLocation } from "@/components/records/location-map"
 import { buildDetail, type DetailSection } from "@/lib/record-details"
 import { fetchRemoteContract, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 
@@ -60,6 +61,7 @@ export function ContractByQuery() {
       subtitle={subtitle}
       badges={badges}
       sections={sections}
+      location={readLocation(record.location)}
     />
   )
 }

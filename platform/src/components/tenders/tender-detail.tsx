@@ -6,6 +6,7 @@ import { DetailView } from "@/components/records/detail-view"
 import { buttonVariants } from "@/components/ui/button"
 import { UpgradeNote } from "@/components/common"
 import { buildDetail, type DetailSection } from "@/lib/record-details"
+import { readLocation } from "@/components/records/location-map"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 
@@ -68,6 +69,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
       subtitle={subtitle}
       badges={badges}
       sections={sections}
+      location={readLocation(record.location)}
     >
       {summary && summary !== text(record.object) ? (
         <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
