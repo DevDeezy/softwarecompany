@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
 import { BackLink } from "@/components/shell/back-link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import type { DetailSection } from "@/lib/record-details"
+import { externalLinkLabel, type DetailField, type DetailSection } from "@/lib/record-details"
 import { LocationMap, type MapLocation } from "@/components/records/location-map"
 
-const NAMED_LINKS = new Set(["Ver no BASE", "Diário da República", "PDF do anúncio"])
+const wrap = "min-w-0 break-words [overflow-wrap:anywhere]"
 
 export function DetailView({
   backHref,
@@ -28,16 +28,16 @@ export function DetailView({
   children?: ReactNode
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <div>
+    <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-6">
+      <div className={wrap}>
         <BackLink fallback={backHref} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
           {backLabel}
         </BackLink>
         {kicker ? (
-          <p className="mt-3 text-xs font-medium tracking-[0.16em] text-copper uppercase">{kicker}</p>
+          <p className={`mt-3 text-xs font-medium tracking-[0.16em] text-copper uppercase ${wrap}`}>{kicker}</p>
         ) : null}
-        <h1 className="font-heading mt-1 text-3xl tracking-tight sm:text-4xl">{title}</h1>
-        {subtitle ? <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{subtitle}</p> : null}
+        <h1 className={`font-heading mt-1 text-3xl tracking-tight sm:text-4xl ${wrap}`}>{title}</h1>
+        {subtitle ? <p className={`mt-2 max-w-3xl text-sm leading-6 text-muted-foreground ${wrap}`}>{subtitle}</p> : null}
         {badges && badges.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {badges.map((badge) => (
@@ -48,27 +48,21 @@ export function DetailView({
           </div>
         ) : null}
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {sections.map((section) => (
-          <Card key={section.id} className={section.wide ? "lg:col-span-2" : undefined}>
+          <Card key={section.id} className={section.wide ? "min-w-0 lg:col-span-2" : "min-w-0"}>
             <CardHeader>
-              <CardTitle>{section.title}</CardTitle>
+              <CardTitle className={wrap}>{section.title}</CardTitle>
             </CardHeader>
-            <CardContent>
-              <dl className="grid gap-4 sm:grid-cols-2">
+            <CardContent className="min-w-0">
+              <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
                 {section.fields.map((field) => {
                   const wide = field.value.length > 140 || field.value.includes("\n")
                   return (
-                    <div key={`${field.label}-${field.value}`} className={wide ? "sm:col-span-2" : undefined}>
-                      <dt className="text-xs text-muted-foreground">{field.label}</dt>
-                      <dd className="mt-0.5 text-sm leading-6 whitespace-pre-line">
-                        {field.href ? (
-                          <a href={field.href} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:underline">
-                            {NAMED_LINKS.has(field.label) ? "Abrir" : field.value}
-                          </a>
-                        ) : (
-                          field.value
-                        )}
+                    <div key={`${field.label}-${field.value}`} className={wide ? `sm:col-span-2 ${wrap}` : wrap}>
+                      <dt className={`text-xs text-muted-foreground ${wrap}`}>{field.label}</dt>
+                      <dd className={`mt-0.5 text-sm leading-6 whitespace-pre-line ${wrap}`}>
+                        <FieldValue field={field} />
                       </dd>
                     </div>
                   )
@@ -81,5 +75,20 @@ export function DetailView({
       </div>
       {children}
     </div>
+  )
+}
+
+function FieldValue({ field }: { field: DetailField }) {
+  if (!field.href) return field.value
+  return (
+    <a
+      href={field.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={field.href}
+      className={`underline-offset-4 hover:underline ${wrap}`}
+    >
+      {externalLinkLabel(field.label, field.value, field.href)}
+    </a>
   )
 }

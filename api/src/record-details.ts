@@ -570,6 +570,24 @@ function hrefFor(value: string) {
   return /^https?:\/\//i.test(value) ? value : undefined;
 }
 
+const NAMED_EXTERNAL_LINKS = new Set(["Ver no BASE", "Diário da República", "PDF do anúncio"]);
+
+/** Short label for a stored URL. The full address stays on `href` and `title`. */
+export function externalLinkLabel(label: string, value: string, href: string) {
+  if (NAMED_EXTERNAL_LINKS.has(label)) return "Abrir";
+  const raw = value.trim();
+  const target = href.trim();
+  if (raw === target || /^https?:\/\//i.test(raw)) {
+    try {
+      const host = new URL(target).hostname.replace(/^www\./i, "");
+      return host ? `Abrir em ${host}` : "Abrir";
+    } catch {
+      return "Abrir";
+    }
+  }
+  return value;
+}
+
 function similar(left: string, right: string) {
   const a = normText(left);
   const b = normText(right);

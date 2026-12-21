@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildDetail } from "./record-details.js";
+import { buildDetail, externalLinkLabel } from "./record-details.js";
 
 test("contract detail keeps every raw field and drops empty ones", () => {
   const { sections } = buildDetail(
@@ -121,4 +121,18 @@ test("tender detail shows stored columns, diary lines and external links", () =>
   assert.equal(fields.filter((line) => line.includes("506361390")).length, 1);
   assert.ok(sections.some((section) => section.title === "Identificação e referências"));
   assert.ok(sections.some((section) => section.title === "Documentos e ligações externas"));
+  const pieces = sections.flatMap((section) => section.fields).find((field) => field.label === "Peças do procedimento");
+  assert.equal(pieces?.href, "https://community.vortal.biz/Public/pecas");
+  assert.equal(
+    externalLinkLabel("Peças do procedimento", pieces?.value ?? "", pieces?.href ?? ""),
+    "Abrir em community.vortal.biz",
+  );
+});
+
+test("document links stay short and named portals stay Abrir", () => {
+  const url = "https://www.acingov.pt/acingov/procedure/donwloadProcedurePieces/1234567890";
+  assert.equal(externalLinkLabel("Peças do procedimento", url, url), "Abrir em acingov.pt");
+  assert.equal(externalLinkLabel("Ver no BASE", "https://www.base.gov.pt/Base4/pt/detalhe/?type=anuncios&id=1", "https://www.base.gov.pt/Base4/pt/detalhe/?type=anuncios&id=1"), "Abrir");
+  assert.equal(externalLinkLabel("PDF do anúncio", "https://files.diariodarepublica.pt/a.pdf", "https://files.diariodarepublica.pt/a.pdf"), "Abrir");
+  assert.equal(externalLinkLabel("Nota", "Texto com contexto", "https://example.com/a"), "Texto com contexto");
 });
