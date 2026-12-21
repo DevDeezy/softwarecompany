@@ -180,7 +180,7 @@ export async function applyRecord(
          lots = EXCLUDED.lots,
          construction_relevant = EXCLUDED.construction_relevant,
          content_hash = EXCLUDED.content_hash,
-         extra = EXCLUDED.extra
+         extra = COALESCE(tenders.extra, '{}'::jsonb) || EXCLUDED.extra
        RETURNING id`,
       [
         mapped.externalId,
@@ -410,7 +410,11 @@ export async function upsertMappedTender(
     ?? (mapped.announcementNumber
       ? await findTenderByAnnouncement(client, mapped.announcementNumber, mapped.authorityNif, mapped.authorityName)
       : null);
-  if (existing?.content_hash === input.hash && existing.source === input.source) return "unchanged";
+  const incomingSections = Array.isArray(mapped.extra.drSections) && mapped.extra.drSections.length > 0;
+  const storedSections = Array.isArray(existing?.extra?.drSections) && existing.extra.drSections.length > 0;
+  if (existing?.content_hash === input.hash && existing.source === input.source && (!incomingSections || storedSections)) {
+    return "unchanged";
+  }
   try {
     await client.query("BEGIN");
     await client.query(

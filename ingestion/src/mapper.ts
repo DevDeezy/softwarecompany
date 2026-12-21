@@ -23,6 +23,8 @@ export type RawAnuncio = {
   numDR?: string;
   serie?: string;
   IdIncm?: string;
+  /** Full portal detail kept so later imports do not drop scraped fields. */
+  portal?: unknown;
 };
 
 export type MappedTender = {
@@ -147,6 +149,16 @@ export function isConstructionRelevant(codes: string[]) {
   return codes.some((code) => code.startsWith("45") || code.startsWith("71"));
 }
 
+export function omitEmpty(input: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value == null || value === "") continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function inferAlvara(codes: string[]) {
   const found = new Set<string>();
   const result: { subcategoryId: string; inferred: true }[] = [];
@@ -194,7 +206,7 @@ export function mapAnuncio(raw: RawAnuncio): MappedTender | null {
     lots: Array.isArray(raw.Lotes) ? raw.Lotes : [],
     requiredDocuments: pieces ? [pieces] : [],
     alvara: inferAlvara(cpvs.map((item) => item.code)),
-    extra: {
+    extra: omitEmpty({
       ano: raw.Ano ?? null,
       idIncm: raw.IdIncm ?? null,
       numDR: raw.numDR ?? null,
@@ -204,6 +216,7 @@ export function mapAnuncio(raw: RawAnuncio): MappedTender | null {
       sistemaAquisicaoDinamico: raw.sistemaAquisicaoDinamico ?? null,
       anuncioAnterior: raw.anuncioAnterior ?? [],
       prazoPropostasDias: Number.isFinite(prazo) ? prazo : null,
-    },
+      portal: raw.portal ?? null,
+    }),
   };
 }

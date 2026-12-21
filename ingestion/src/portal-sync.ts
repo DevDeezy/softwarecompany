@@ -95,6 +95,7 @@ async function ingestTender(
   try {
     const detail = await fetchPortalDetail("anuncios", String(item.id), version);
     const raw = portalAnuncioToRaw(detail, item);
+    raw.portal = detail;
     const mapped = mapAnuncio(raw);
     bump(byDay, mapped?.publicationDate ?? null);
     return await applyRecord(client, raw, hashes, runId);
@@ -116,6 +117,7 @@ async function ingestContract(
   try {
     const detail = await fetchPortalDetail("contratos", String(item.id), version);
     const raw = portalContractToRaw(detail, item);
+    raw.portal = detail;
     const mapped = mapContract(raw);
     bump(byDay, mapped?.publicationDate ?? null);
     return await applyContractRecord(client, raw, hashes, runId);

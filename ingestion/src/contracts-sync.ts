@@ -137,7 +137,7 @@ export async function applyContractRecord(
          announcement_number = EXCLUDED.announcement_number,
          source_url = EXCLUDED.source_url,
          content_hash = EXCLUDED.content_hash,
-         raw = EXCLUDED.raw,
+         raw = COALESCE(contracts.raw, '{}'::jsonb) || EXCLUDED.raw,
          updated_at = now()`,
       [
         SOURCE,

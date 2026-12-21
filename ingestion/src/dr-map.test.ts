@@ -47,6 +47,10 @@ test("maps a Diário da República announcement detail", () => {
   assert.equal(mapped.procedureType, "concurso-publico");
   assert.match(mapped.sourceUrl ?? "", /anuncio-procedimento\/29635-2026-1206561694/);
   assert.match(String(mapped.extra.pdfUrl), /\.pdf$/);
+  const sections = mapped.extra.drSections as { title: string; fields: { label: string; value: string }[] }[];
+  assert.ok(sections.some((section) => section.fields.some((field) => field.label === "NIPC" && field.value === "506361390")));
+  assert.ok(sections.some((section) => section.fields.some((field) => field.label === "Prestação de caução")));
+  assert.ok(sections.some((section) => section.fields.some((field) => /critério de adjudicação/i.test(section.title))));
 });
 
 test("reads a Parte L list row and builds the BASE announcement URL", () => {

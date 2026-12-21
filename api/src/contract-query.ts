@@ -1,5 +1,6 @@
 import { cpvPrefix } from "./cpv.js";
 import { pool } from "./db.js";
+import { buildDetail } from "./record-details.js";
 
 export type ContractFilters = {
   q?: string;
@@ -104,18 +105,20 @@ export async function searchContracts(filters: ContractFilters) {
 
 export async function contractById(id: string) {
   const result = await pool.query(
-    `SELECT id, external_id AS "externalId", object, procedure_type AS "procedureType",
+    `SELECT id, source, external_id AS "externalId", object, procedure_type AS "procedureType",
             contract_types AS "contractTypes", cpv_codes AS "cpvCodes", cpv_labels AS "cpvLabels",
             authority_name AS "authorityName", authority_nif AS "authorityNif",
             winner_names AS "winnerNames", winner_nifs AS "winnerNifs", winners,
             price, base_price AS "basePrice", signing_date AS "signingDate",
             publication_date AS "publicationDate", execution_days AS "executionDays",
             execution_place AS "executionPlace", announcement_number AS "announcementNumber",
-            source_url AS "sourceUrl", raw
+            source_url AS "sourceUrl", raw, created_at AS "createdAt", updated_at AS "updatedAt"
        FROM contracts
       WHERE id::text = $1 OR external_id = $1`,
     [id],
   );
-  const row = result.rows[0] as { externalId: string } | undefined;
-  return row ? withBaseUrl(row) : null;
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (!row) return null;
+  const contract = withBaseUrl(row as { externalId: string });
+  return { ...contract, sections: buildDetail(contract, "contract").sections };
 }

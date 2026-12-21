@@ -3,11 +3,10 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { TenderDetail } from "@/components/tenders/tender-detail"
-import { fetchRemoteTender, isRemoteEnabled } from "@/lib/remote-api"
-import type { Tender } from "@/lib/types"
+import { fetchTenderRecord, isRemoteEnabled } from "@/lib/remote-api"
 
 export function RemoteTender({ id }: { id: string }) {
-  const [tender, setTender] = useState<Tender | null>(null)
+  const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [missing, setMissing] = useState(false)
 
   useEffect(() => {
@@ -15,12 +14,12 @@ export function RemoteTender({ id }: { id: string }) {
       setMissing(true)
       return
     }
-    fetchRemoteTender(id)
-      .then(setTender)
+    fetchTenderRecord(id)
+      .then(setRecord)
       .catch(() => setMissing(true))
   }, [id])
 
-  if (tender) return <TenderDetail tender={tender} />
+  if (record) return <TenderDetail record={record} />
   if (!missing) {
     return <p className="p-8 text-sm text-muted-foreground">A carregar o concurso…</p>
   }

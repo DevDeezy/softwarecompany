@@ -266,6 +266,11 @@ export type RemoteContract = {
   announcementNumber: string | null
   sourceUrl: string | null
   baseUrl?: string
+  source?: string | null
+  cpvLabels?: string[]
+  winners?: { name?: string | null; nif?: string | null }[]
+  raw?: unknown
+  sections?: { id: string; title: string; fields: { label: string; value: string; href?: string }[]; wide?: boolean }[]
 }
 
 export type ContractQuery = {
@@ -299,6 +304,13 @@ export async function fetchRemoteContracts(query: ContractQuery = {}) {
 export async function fetchRemoteContract(id: string) {
   const body = await request<{ contract: RemoteContract }>(`/api/v1/contracts/${encodeURIComponent(id)}`)
   return body.contract
+}
+
+export async function fetchTenderRecord(id: string) {
+  const body = await request<{ tender: Record<string, unknown> }>(
+    `/api/v1/tenders/${encodeURIComponent(id)}`,
+  )
+  return body.tender
 }
 
 export async function fetchRemoteTender(id: string) {

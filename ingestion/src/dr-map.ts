@@ -3,6 +3,7 @@ import {
   isConstructionRelevant,
   mapContractTypes,
   mapProcedure,
+  omitEmpty,
   parsePrice,
   type MappedTender,
 } from "./mapper.js";
@@ -110,6 +111,49 @@ export function parseDrListItem(raw: Record<string, unknown>): DrListItem | null
   };
 }
 
+export type DrField = { label: string; value: string };
+export type DrSection = { title: string; fields: DrField[] };
+
+function sentenceCase(value: string) {
+  const lower = value.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-PT");
+  return lower ? lower.charAt(0).toLocaleUpperCase("pt-PT") + lower.slice(1) : "";
+}
+
+/** Every labelled line of a Diário da República announcement, grouped by heading. */
+export function parseDrSections(text: string): DrSection[] {
+  const sections: DrSection[] = [];
+  let current: DrSection = { title: "Anúncio", fields: [] };
+  let last: DrField | null = null;
+  const push = () => {
+    if (current.fields.length) sections.push(current);
+  };
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^\d+$/.test(line)) continue;
+    const heading = line.match(/^\d+\s*-\s+(.+)$/);
+    if (heading) {
+      push();
+      current = { title: sentenceCase(heading[1] ?? ""), fields: [] };
+      last = null;
+      continue;
+    }
+    const pair = line.match(/^([^:]{2,140}):\s*(.*)$/);
+    if (pair && !/^https?:/i.test(pair[1] ?? "")) {
+      const value = (pair[2] ?? "").trim();
+      if (!value) {
+        last = null;
+        continue;
+      }
+      last = { label: (pair[1] ?? "").trim(), value };
+      current.fields.push(last);
+      continue;
+    }
+    if (last) last.value = `${last.value} ${line}`.replace(/\s+/g, " ").trim();
+  }
+  push();
+  return sections;
+}
+
 function field(text: string, label: string) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = text.match(new RegExp(`${escaped}:\\s*(.+)`, "i"));
@@ -196,15 +240,16 @@ export function mapDrAnnouncement(input: {
     lots: [],
     requiredDocuments: parsed.piecesUrl ? [parsed.piecesUrl] : [],
     alvara: inferAlvara(cpvCodes),
-    extra: {
+    extra: omitEmpty({
       dreUrl: pageUrl,
       pdfUrl,
       diary: detail.Publicacao ?? null,
       deadlineTime: parsed.deadlineTime,
       district: parsed.district,
       municipality: parsed.municipality,
-      alteration: input.list?.alteration ?? false,
-    },
+      alteration: input.list?.alteration ? true : null,
+      drSections: parseDrSections(text),
+    }),
   };
 }
 

@@ -28,6 +28,7 @@ import {
   updatePasswordHash,
 } from "./password-reset.js";
 import { contractById, searchContracts } from "./contract-query.js";
+import { buildDetail } from "./record-details.js";
 import { suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
 
@@ -349,17 +350,29 @@ app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, repl
                 'inferred', ar.inferred
               )) FILTER (WHERE ar.tender_id IS NOT NULL),
               '[]'
-            ) AS alvara
+            ) AS alvara,
+            snap.payload AS snapshot
        FROM tenders t
        LEFT JOIN tender_alvara_requirements ar ON ar.tender_id = t.id
+       LEFT JOIN LATERAL (
+         SELECT payload
+           FROM base_snapshots
+          WHERE external_id = t.external_id
+          ORDER BY fetched_at DESC
+          LIMIT 1
+       ) snap ON true
       WHERE t.id::text = $1 OR t.slug = $1
-      GROUP BY t.id`,
+      GROUP BY t.id, snap.payload`,
     [id],
   );
-  if (!result.rows[0]) {
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
     return reply.code(404).send({ error: "not_found", message: "Concurso desconhecido." });
   }
-  return { tender: result.rows[0] };
+  const snapshot = row.snapshot;
+  delete row.snapshot;
+  row.sections = buildDetail(row, "tender", snapshot).sections;
+  return { tender: row };
 });
 
 async function loadProposal(id: string, companyId: string) {

@@ -45,11 +45,12 @@ export async function syncDr(days: number) {
           counts.failedCount += 1;
           continue;
         }
-        const already = await client.query(
-          `SELECT 1 FROM tenders WHERE source = 'dre' AND external_id = $1`,
+        const already = await client.query<{ extra: Record<string, unknown> | null }>(
+          `SELECT extra FROM tenders WHERE source = 'dre' AND external_id = $1`,
           [item.contractPublicId],
         );
-        if (already.rowCount) {
+        const storedSections = already.rows[0]?.extra?.drSections;
+        if (Array.isArray(storedSections) && storedSections.length > 0) {
           counts.unchangedCount += 1;
           byDay[day] = (byDay[day] ?? 0) + 1;
           continue;

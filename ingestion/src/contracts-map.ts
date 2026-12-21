@@ -16,6 +16,8 @@ export type RawContract = {
   prazoExecucao?: number | string | null;
   localExecucao?: unknown;
   Ano?: number | string;
+  /** Full portal detail kept beside the dados.gov.pt record. */
+  portal?: unknown;
 };
 
 export type MappedContract = {

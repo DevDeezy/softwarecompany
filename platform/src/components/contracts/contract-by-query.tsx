@@ -1,11 +1,16 @@
 "use client"
 
-import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { formatDateShort, formatEUR } from "@/lib/format"
-import { baseContractUrl } from "@/lib/paths"
+import { DetailView } from "@/components/records/detail-view"
+import { buildDetail, type DetailSection } from "@/lib/record-details"
 import { fetchRemoteContract, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
+
+function isSection(value: unknown): value is DetailSection {
+  if (!value || typeof value !== "object") return false
+  const section = value as DetailSection
+  return typeof section.title === "string" && Array.isArray(section.fields)
+}
 
 export function ContractByQuery() {
   const id = useSearchParams().get("id") ?? ""
@@ -33,43 +38,28 @@ export function ContractByQuery() {
   if (!id) return <p className="text-sm text-muted-foreground">Abra um contrato a partir da lista.</p>
   if (error) return <p className="text-sm text-muted-foreground">{error}</p>
   if (!contract) return <p className="text-sm text-muted-foreground">A carregar…</p>
-  return (
-    <article className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <Link href="/contratos" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-        Voltar aos contratos
-      </Link>
-      <h1 className="font-heading text-3xl tracking-tight">{contract.object || contract.externalId}</h1>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        <Item label="Adjudicante" value={contract.authorityName || "—"} />
-        <Item label="NIF adjudicante" value={contract.authorityNif || "—"} />
-        <Item label="Adjudicatário" value={contract.winnerNames || "—"} />
-        <Item label="Procedimento" value={contract.procedureType || "—"} />
-        <Item label="Preço contratual" value={contract.price ? formatEUR(Number(contract.price)) : "—"} />
-        <Item label="Preço base" value={contract.basePrice ? formatEUR(Number(contract.basePrice)) : "—"} />
-        <Item label="Publicação" value={contract.publicationDate ? formatDateShort(String(contract.publicationDate).slice(0, 10)) : "—"} />
-        <Item label="Celebração" value={contract.signingDate ? formatDateShort(String(contract.signingDate).slice(0, 10)) : "—"} />
-        <Item label="Prazo de execução" value={contract.executionDays ? `${contract.executionDays} dias` : "—"} />
-        <Item label="Local" value={contract.executionPlace || "—"} />
-        <Item label="Anúncio" value={contract.announcementNumber || "—"} />
-        <Item label="CPV" value={(contract.cpvCodes ?? []).join(", ") || "—"} />
-      </dl>
-      <a
-        href={contract.baseUrl || baseContractUrl(contract.externalId)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm underline-offset-4 hover:underline"
-      >
-        Ver no BASE
-      </a>
-    </article>
-  )
-}
 
-function Item({ label, value }: { label: string; value: string }) {
+  const record = contract as RemoteContract & Record<string, unknown>
+  const incoming = record.sections
+  const sections = Array.isArray(incoming) && incoming.length > 0 && incoming.every(isSection)
+    ? (incoming as DetailSection[])
+    : buildDetail(record, "contract").sections
+  const title = contract.object || contract.externalId
+  const subtitle = [contract.authorityName, contract.winnerNames].filter(Boolean).join(" · ")
+  const fields = sections.flatMap((section) => section.fields)
+  const badges = ["Procedimento", "Tipo de contrato"]
+    .map((label) => fields.find((field) => field.label === label)?.value)
+    .filter((item): item is string => Boolean(item))
+
   return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-sm">{value}</dd>
-    </div>
+    <DetailView
+      backHref="/contratos"
+      backLabel="Voltar aos contratos"
+      kicker={contract.announcementNumber ? `Anúncio ${contract.announcementNumber}` : contract.externalId}
+      title={title}
+      subtitle={subtitle}
+      badges={badges}
+      sections={sections}
+    />
   )
 }
