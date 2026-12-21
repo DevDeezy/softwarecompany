@@ -32,7 +32,6 @@ import type { Tender } from "@/lib/types"
 import {
   CATEGORIES,
   CONTRACT_LABELS,
-  DISTRITOS,
   PROCEDURE_LABELS,
   SUBCATEGORIES,
 } from "@/mock/taxonomy"
@@ -66,7 +65,6 @@ export function TenderList() {
   const initialUrl = useListUrl()
   const [rows, setRows] = useState<Tender[]>([])
   const [total, setTotal] = useState(0)
-  const [hasDistricts, setHasDistricts] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -95,7 +93,6 @@ export function TenderList() {
     ready,
     debouncedQ,
     cpvCodes.join(","),
-    filters.distrito,
     filters.categoryId,
     filters.subcategoryId,
     filters.contractType,
@@ -120,7 +117,6 @@ export function TenderList() {
     fetchRemoteTenders({
       q: debouncedQ || undefined,
       cpv: cpvCodes.length ? cpvCodes : undefined,
-      region: hasDistricts && filters.distrito !== "todos" ? filters.distrito : undefined,
       alvaraCategory: alvara,
       deadlineTo: filters.deadlineUntil || undefined,
       contractType: filters.contractType !== "todos" ? filters.contractType : undefined,
@@ -136,7 +132,6 @@ export function TenderList() {
         if (cancelled) return
         setRows(result.data)
         setTotal(result.total)
-        setHasDistricts(result.hasDistricts)
         setError("")
       })
       .catch((caught: unknown) => {
@@ -151,7 +146,7 @@ export function TenderList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, debouncedQ, cpvCodes, filters, page, hasDistricts])
+  }, [remote, ready, debouncedQ, cpvCodes, filters, page])
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
@@ -232,17 +227,6 @@ export function TenderList() {
             ]}
           />
           <FieldSelect
-            label="Distrito"
-            value={filters.distrito}
-            onChange={(distrito) => patch({ distrito })}
-            disabled={!hasDistricts}
-            hint={hasDistricts ? undefined : "Os anúncios BASE não trazem distrito."}
-            options={[
-              { value: "todos", label: "Todos os distritos" },
-              ...DISTRITOS.map((distrito) => ({ value: distrito, label: distrito })),
-            ]}
-          />
-          <FieldSelect
             label="Tipo de contrato"
             value={filters.contractType}
             onChange={(contractType) => patch({ contractType })}
@@ -250,14 +234,6 @@ export function TenderList() {
               { value: "todos", label: "Todos os tipos" },
               ...Object.entries(CONTRACT_LABELS).map(([value, label]) => ({ value, label })),
             ]}
-          />
-          <FieldSelect
-            label="Classe mínima exigida"
-            value="todas"
-            onChange={() => undefined}
-            disabled
-            hint="A BASE não publica a classe de alvará."
-            options={[{ value: "todas", label: "Indisponível" }]}
           />
           <ValueField
             label="Valor mínimo (€)"
@@ -291,7 +267,6 @@ export function TenderList() {
             label="Estado"
             value={filters.status === "a-encerrar" ? "abertos" : filters.status}
             onChange={(status) => patch({ status })}
-            hint="O estado «a encerrar em 7 dias» não está na API."
             options={[
               { value: "abertos", label: "Em aberto" },
               { value: "encerrados", label: "Encerrados" },
@@ -310,11 +285,8 @@ export function TenderList() {
             ]}
           />
         </div>
-        <div className="mt-4 flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">
-            O filtro «só cobertos pelo nosso alvará» fica de fora: a classe exigida não vem na BASE.
-          </p>
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <div className="mt-4 flex items-center justify-end gap-3 border-t pt-3 text-sm text-muted-foreground">
+          <div className="flex items-center gap-3">
             <span>
               {loading ? "A carregar…" : `${numberFormat.format(shown)} de ${numberFormat.format(total)}`}
             </span>
