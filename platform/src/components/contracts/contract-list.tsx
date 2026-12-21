@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatDateShort, formatEUR } from "@/lib/format"
 import { baseContractUrl, contractPath } from "@/lib/paths"
-import { useListUrl, usePublishListUrl } from "@/lib/list-url"
+import { parseCpvList, useListUrl, usePublishListUrl } from "@/lib/list-url"
 import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
 import { CONTRACT_LABELS } from "@/mock/taxonomy"
 
@@ -22,8 +22,7 @@ export function ContractList() {
   const remote = isRemoteEnabled()
   const [qInput, setQInput] = useState("")
   const [q, setQ] = useState("")
-  const [cpvInput, setCpvInput] = useState("")
-  const [cpv, setCpv] = useState("")
+  const [cpvCodes, setCpvCodes] = useState<string[]>([])
   const [contractType, setContractType] = useState("todos")
   const [procedure, setProcedure] = useState("")
   const [minPrice, setMinPrice] = useState("")
@@ -46,19 +45,13 @@ export function ContractList() {
   }, [qInput])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setCpv(cpvInput.trim()), 300)
-    return () => window.clearTimeout(timer)
-  }, [cpvInput])
-
-  useEffect(() => {
     if (!initialUrl) return
-    setCpvInput(initialUrl.cpv)
-    setCpv(initialUrl.cpv)
+    setCpvCodes(parseCpvList(initialUrl.cpv))
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
 
-  usePublishListUrl(cpv, page, ready)
+  usePublishListUrl(cpvCodes.join(","), page, ready)
 
   useEffect(() => {
     if (!ready) return
@@ -67,7 +60,7 @@ export function ContractList() {
       return
     }
     setPage(1)
-  }, [ready, q, cpv, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
 
   useEffect(() => {
     if (!remote || !ready) return
@@ -75,7 +68,7 @@ export function ContractList() {
     setLoading(true)
     fetchRemoteContracts({
       q: q || undefined,
-      cpv: cpv || undefined,
+      cpv: cpvCodes.length ? cpvCodes : undefined,
       contractType: contractType !== "todos" ? contractType : undefined,
       procedure: procedure || undefined,
       minPrice: minPrice || undefined,
@@ -104,7 +97,7 @@ export function ContractList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, q, cpv, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+  }, [remote, ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
   if (!remote) {
     return (
@@ -135,7 +128,7 @@ export function ContractList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <CpvField value={cpvInput} onChange={setCpvInput} />
+          <CpvField value={cpvCodes} onChange={setCpvCodes} />
           <FieldSelect
             label="Tipo de contrato"
             value={contractType}
@@ -185,8 +178,7 @@ export function ContractList() {
             onClick={() => {
               setQInput("")
               setQ("")
-              setCpvInput("")
-              setCpv("")
+              setCpvCodes([])
               setContractType("todos")
               setProcedure("")
               setMinPrice("")

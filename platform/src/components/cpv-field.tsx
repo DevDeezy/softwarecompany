@@ -1,90 +1,269 @@
 "use client"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
+import { ChevronRight, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { fetchCpvSuggestions, type CpvSuggestion } from "@/lib/remote-api"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { withBasePath } from "@/lib/base-path"
+
+type CpvNode = {
+  code: string
+  stem: string
+  label: string
+  level: number
+  children: CpvNode[]
+}
+
+type Catalog = {
+  roots: CpvNode[]
+  flat: CpvNode[]
+  byCode: Map<string, CpvNode>
+}
+
+let catalogPromise: Promise<Catalog> | null = null
+
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+}
+
+function parentStem(stem: string, level: number, nodes: Map<string, CpvNode>) {
+  for (let length = level - 1; length >= 2; length -= 1) {
+    const candidate = stem.slice(0, length) + "0".repeat(8 - length)
+    const found = nodes.get(candidate)
+    if (found) return found
+  }
+  return null
+}
+
+export function buildCpvTree(rows: [string, string, number][]): Catalog {
+  const nodes = new Map<string, CpvNode>()
+  for (const [code, label, level] of rows) {
+    const stem = code.split("-")[0] ?? code
+    nodes.set(stem, { code, stem, label, level, children: [] })
+  }
+  const roots: CpvNode[] = []
+  for (const node of nodes.values()) {
+    const parent = parentStem(node.stem, node.level, nodes)
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+  }
+  const byCode = new Map<string, CpvNode>()
+  const flat: CpvNode[] = []
+  const visit = (node: CpvNode) => {
+    byCode.set(node.code, node)
+    flat.push(node)
+    node.children.forEach(visit)
+  }
+  roots.forEach(visit)
+  return { roots, flat, byCode }
+}
+
+function loadCatalog() {
+  catalogPromise ??= fetch(withBasePath("/cpv-2008-pt.json"))
+    .then((response) => {
+      if (!response.ok) throw new Error("Não foi possível carregar o vocabulário CPV.")
+      return response.json() as Promise<[string, string, number][]>
+    })
+    .then(buildCpvTree)
+  return catalogPromise
+}
 
 export function CpvField({
   value,
   onChange,
 }: {
-  value: string
-  onChange: (value: string) => void
+  value: string[]
+  onChange: (value: string[]) => void
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
-  const [suggestions, setSuggestions] = useState<CpvSuggestion[]>([])
+  const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [error, setError] = useState("")
+  const [query, setQuery] = useState("")
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const selected = useMemo(() => new Set(value), [value])
 
   useEffect(() => {
-    const query = value.trim()
-    if (query.length < 2) {
-      setSuggestions([])
-      return
-    }
+    if (!open && value.length === 0) return
     let cancelled = false
-    const timer = window.setTimeout(() => {
-      fetchCpvSuggestions(query)
-        .then((rows) => {
-          if (!cancelled) setSuggestions(rows)
-        })
-        .catch(() => {
-          if (!cancelled) setSuggestions([])
-        })
-    }, 300)
+    loadCatalog()
+      .then((loaded) => {
+        if (!cancelled) setCatalog(loaded)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : "Vocabulário CPV indisponível.")
+      })
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
     }
-  }, [value])
+  }, [open, value.length])
+
+  const needle = query.trim()
+  const matches = useMemo(() => {
+    if (!catalog || needle.length < 2) return []
+    const folded = fold(needle)
+    const digits = needle.replace(/\D/g, "")
+    return catalog.flat.filter((node) => {
+      if (digits.length >= 2 && node.stem.startsWith(digits)) return true
+      return fold(node.label).includes(folded)
+    }).slice(0, 80)
+  }, [catalog, needle])
+
+  function toggle(code: string) {
+    onChange(selected.has(code) ? value.filter((item) => item !== code) : [...value, code])
+  }
+
+  function toggleExpanded(code: string) {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(code)) next.delete(code)
+      else next.add(code)
+      return next
+    })
+  }
 
   return (
-    <div className="relative flex flex-col gap-1.5">
-      <Label htmlFor={listId} className="text-xs font-medium text-muted-foreground">
-        CPV
-      </Label>
-      <Input
-        id={listId}
-        value={value}
-        onChange={(event) => {
-          onChange(event.target.value)
-          setOpen(true)
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        placeholder="Código ou prefixo, ex. 45"
-        aria-label="CPV"
-        aria-autocomplete="list"
-        aria-controls={`${listId}-sugestoes`}
-        autoComplete="off"
-        className="h-8"
-      />
-      {open && suggestions.length > 0 ? (
-        <ul
-          id={`${listId}-sugestoes`}
-          role="listbox"
-          className="absolute top-full z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg bg-popover p-1 text-sm shadow-md ring-1 ring-foreground/10"
+    <div className="flex flex-col gap-1.5">
+      <Label className="text-xs font-medium text-muted-foreground">CPV 2008</Label>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              className="h-8 justify-between px-2.5 font-normal"
+              aria-label="Escolher códigos CPV"
+            />
+          }
         >
-          {suggestions.map((item) => (
-            <li key={item.code} role="option" aria-selected={false}>
+          <span className="truncate">{value.length === 0 ? "Todos os códigos" : `${value.length} selecionado${value.length === 1 ? "" : "s"}`}</span>
+          <ChevronRight className="size-3.5 rotate-90 text-muted-foreground" />
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[min(36rem,calc(100vw-2rem))] gap-2 p-3">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Código ou descrição, ex. 45 ou estradas"
+            aria-label="Pesquisar CPV"
+            autoComplete="off"
+            className="h-8"
+          />
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          {!catalog && !error ? <p className="text-xs text-muted-foreground">A carregar os 9 454 códigos…</p> : null}
+          <div id={listId} className="max-h-80 overflow-auto" role="tree">
+            {needle.length >= 2
+              ? matches.map((node) => (
+                  <CpvRow key={node.code} node={node} depth={0} selected={selected} expanded={expanded} searching onToggle={toggle} onExpand={toggleExpanded} />
+                ))
+              : catalog?.roots.map((node) => (
+                  <CpvBranch key={node.code} node={node} depth={0} selected={selected} expanded={expanded} onToggle={toggle} onExpand={toggleExpanded} />
+                ))}
+            {needle.length >= 2 && catalog && matches.length === 0 ? (
+              <p className="px-1 py-2 text-xs text-muted-foreground">Nenhum código corresponde.</p>
+            ) : null}
+            {needle.length >= 2 && matches.length === 80 ? (
+              <p className="px-1 py-2 text-xs text-muted-foreground">Mostram-se os primeiros 80 resultados. Afine a pesquisa.</p>
+            ) : null}
+          </div>
+          {value.length > 0 ? (
+            <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => onChange([])}>
+              Limpar seleção
+            </Button>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {value.length > 0 ? (
+        <ul className="flex flex-wrap gap-1">
+          {value.map((code) => (
+            <li key={code}>
               <button
                 type="button"
-                className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-muted"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  onChange(item.code)
-                  setOpen(false)
-                }}
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-left text-xs"
+                onClick={() => toggle(code)}
               >
-                <span className="font-medium">{item.code}</span>
-                {item.description ? (
-                  <span className="text-xs text-muted-foreground">{item.description}</span>
-                ) : null}
+                <span className="truncate">
+                  <span className="font-medium">{code}</span>
+                  {catalog?.byCode.get(code) ? ` ${catalog.byCode.get(code)?.label}` : ""}
+                </span>
+                <X className="size-3 shrink-0" />
               </button>
             </li>
           ))}
         </ul>
       ) : null}
+    </div>
+  )
+}
+
+function CpvBranch({
+  node,
+  depth,
+  selected,
+  expanded,
+  onToggle,
+  onExpand,
+}: {
+  node: CpvNode
+  depth: number
+  selected: Set<string>
+  expanded: Set<string>
+  onToggle: (code: string) => void
+  onExpand: (code: string) => void
+}) {
+  const isOpen = expanded.has(node.code)
+  return (
+    <>
+      <CpvRow node={node} depth={depth} selected={selected} expanded={expanded} onToggle={onToggle} onExpand={onExpand} />
+      {isOpen
+        ? node.children.map((child) => (
+            <CpvBranch key={child.code} node={child} depth={depth + 1} selected={selected} expanded={expanded} onToggle={onToggle} onExpand={onExpand} />
+          ))
+        : null}
+    </>
+  )
+}
+
+function CpvRow({
+  node,
+  depth,
+  selected,
+  expanded,
+  searching,
+  onToggle,
+  onExpand,
+}: {
+  node: CpvNode
+  depth: number
+  selected: Set<string>
+  expanded: Set<string>
+  searching?: boolean
+  onToggle: (code: string) => void
+  onExpand: (code: string) => void
+}) {
+  const hasChildren = !searching && node.children.length > 0
+  return (
+    <div className="flex items-start gap-1 rounded-md py-0.5 hover:bg-muted" style={{ paddingLeft: depth * 12 }} role="treeitem" aria-expanded={hasChildren ? expanded.has(node.code) : undefined}>
+      {hasChildren ? (
+        <button type="button" className="mt-0.5 rounded p-0.5" aria-label={expanded.has(node.code) ? "Fechar" : "Abrir"} onClick={() => onExpand(node.code)}>
+          <ChevronRight className={`size-3.5 transition-transform ${expanded.has(node.code) ? "rotate-90" : ""}`} />
+        </button>
+      ) : (
+        <span className="w-4 shrink-0" />
+      )}
+      <label className="flex min-w-0 flex-1 items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={selected.has(node.code)}
+          onChange={() => onToggle(node.code)}
+        />
+        <span className="min-w-0">
+          <span className="font-medium tabular-nums">{node.code}</span>{" "}
+          <span className="text-muted-foreground">{node.label}</span>
+        </span>
+      </label>
     </div>
   )
 }

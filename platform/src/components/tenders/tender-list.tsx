@@ -26,7 +26,7 @@ import {
   tenderStatus,
   type TenderFilters,
 } from "@/lib/queries"
-import { useListUrl, usePublishListUrl } from "@/lib/list-url"
+import { parseCpvList, useListUrl, usePublishListUrl } from "@/lib/list-url"
 import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
 import type { Tender } from "@/lib/types"
 import {
@@ -59,8 +59,7 @@ export function TenderList() {
   const [filters, setFilters] = useState<TenderFilters>(DEFAULT_FILTERS)
   const [qInput, setQInput] = useState(DEFAULT_FILTERS.q)
   const [debouncedQ, setDebouncedQ] = useState(DEFAULT_FILTERS.q)
-  const [cpvInput, setCpvInput] = useState("")
-  const [debouncedCpv, setDebouncedCpv] = useState("")
+  const [cpvCodes, setCpvCodes] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
   const pageResetArmed = useRef(false)
@@ -77,19 +76,13 @@ export function TenderList() {
   }, [qInput])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedCpv(cpvInput.trim()), 300)
-    return () => window.clearTimeout(timer)
-  }, [cpvInput])
-
-  useEffect(() => {
     if (!initialUrl) return
-    setCpvInput(initialUrl.cpv)
-    setDebouncedCpv(initialUrl.cpv)
+    setCpvCodes(parseCpvList(initialUrl.cpv))
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
 
-  usePublishListUrl(debouncedCpv, page, ready)
+  usePublishListUrl(cpvCodes.join(","), page, ready)
 
   useEffect(() => {
     if (!ready) return
@@ -101,7 +94,7 @@ export function TenderList() {
   }, [
     ready,
     debouncedQ,
-    debouncedCpv,
+    cpvCodes.join(","),
     filters.distrito,
     filters.categoryId,
     filters.subcategoryId,
@@ -126,7 +119,7 @@ export function TenderList() {
           : undefined
     fetchRemoteTenders({
       q: debouncedQ || undefined,
-      cpv: debouncedCpv || undefined,
+      cpv: cpvCodes.length ? cpvCodes : undefined,
       region: hasDistricts && filters.distrito !== "todos" ? filters.distrito : undefined,
       alvaraCategory: alvara,
       deadlineTo: filters.deadlineUntil || undefined,
@@ -158,7 +151,7 @@ export function TenderList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, debouncedQ, debouncedCpv, filters, page, hasDistricts])
+  }, [remote, ready, debouncedQ, cpvCodes, filters, page, hasDistricts])
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
@@ -213,7 +206,7 @@ export function TenderList() {
           />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <CpvField value={cpvInput} onChange={setCpvInput} />
+          <CpvField value={cpvCodes} onChange={setCpvCodes} />
           <FieldSelect
             label="Categoria de alvará"
             value={filters.categoryId}
@@ -332,8 +325,7 @@ export function TenderList() {
                 setFilters(DEFAULT_FILTERS)
                 setQInput("")
                 setDebouncedQ("")
-                setCpvInput("")
-                setDebouncedCpv("")
+                setCpvCodes([])
                 setPage(1)
               }}
             >

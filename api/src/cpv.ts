@@ -9,12 +9,31 @@ export function cpvPrefix(value: string | null | undefined): string | null {
   if (!value) return null;
   const compact = value.trim().replace(/\s+/g, "");
   if (!compact) return null;
-  const withCheck = compact.match(/^(\d{2,8})-(\d)$/);
-  if (withCheck) return withCheck[1];
-  const digits = compact.replace(/\D/g, "");
+  const withCheck = compact.match(/^(\d{8})-(\d)$/);
+  let digits = withCheck ? withCheck[1] : compact.replace(/\D/g, "");
   if (digits.length < 2) return null;
-  if (digits.length > 8) return digits.slice(0, 8);
+  if (digits.length > 8) digits = digits.slice(0, 8);
+  // Official codes pad with zeros (45000000 is division 45). Drop that padding
+  // so the prefix also matches descendants. Keep at least two digits (30000000 → 30).
+  if (digits.length === 8) {
+    const significant = digits.replace(/0+$/, "");
+    digits = significant.length >= 2 ? significant : digits.slice(0, 2);
+  }
   return digits;
+}
+
+/** Reads repeated `cpv` params and comma lists, as normalised prefixes. */
+export function cpvPrefixesFromQuery(query: string): string[] {
+  const params = new URLSearchParams(query);
+  const prefixes: string[] = [];
+  for (const value of params.getAll("cpv")) {
+    for (const part of value.split(",")) {
+      const prefix = cpvPrefix(part);
+      if (prefix && !prefixes.includes(prefix)) prefixes.push(prefix);
+      if (prefixes.length >= 40) return prefixes;
+    }
+  }
+  return prefixes;
 }
 
 export function cpvSuggestionParts(value: string) {

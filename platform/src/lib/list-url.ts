@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react"
 
+export function parseCpvList(value: string) {
+  return value.split(",").map((item) => item.trim()).filter(Boolean)
+}
+
 export function readListUrl() {
   const params = new URLSearchParams(window.location.search)
   const page = Number(params.get("page") ?? "1")

@@ -202,7 +202,7 @@ export async function fetchCpvSuggestions(q: string) {
 export type TenderQuery = {
   q?: string
   region?: string
-  cpv?: string
+  cpv?: string | string[]
   alvaraCategory?: string
   deadlineFrom?: string
   deadlineTo?: string
@@ -224,11 +224,21 @@ export type TenderPage = {
   hasDistricts: boolean
 }
 
+function appendQuery(params: URLSearchParams, query: object) {
+  for (const [key, value] of Object.entries(query)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== "") params.append(key, String(item))
+      }
+    } else if (value !== undefined && value !== "") {
+      params.set(key, String(value))
+    }
+  }
+}
+
 export async function fetchRemoteTenders(query: TenderQuery = {}): Promise<TenderPage> {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== "") params.set(key, String(value))
-  }
+  appendQuery(params, query)
   if (!params.has("limit")) params.set("limit", "25")
   const body = await request<{
     data: RemoteTender[]
@@ -280,7 +290,7 @@ export type ContractQuery = {
   procedure?: string
   contractType?: string
   announcement?: string
-  cpv?: string
+  cpv?: string | string[]
   minPrice?: string
   maxPrice?: string
   dateFrom?: string
@@ -292,9 +302,7 @@ export type ContractQuery = {
 
 export async function fetchRemoteContracts(query: ContractQuery = {}) {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== "") params.set(key, String(value))
-  }
+  appendQuery(params, query)
   if (!params.has("limit")) params.set("limit", "25")
   return request<{ data: RemoteContract[]; total: number; limit: number; offset: number }>(
     `/api/v1/contracts?${params.toString()}`,

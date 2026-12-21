@@ -30,7 +30,7 @@ import {
 } from "./password-reset.js";
 import { contractById, searchContracts } from "./contract-query.js";
 import { buildDetail } from "./record-details.js";
-import { suggestCpv } from "./cpv.js";
+import { cpvPrefixesFromQuery, suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
 
 const app = Fastify({ logger: true });
@@ -242,7 +242,6 @@ const optionalNumber = z.preprocess(
 const tenderQuery = z.object({
   q: optionalText,
   region: optionalText,
-  cpv: optionalText,
   alvaraCategory: optionalText,
   deadlineFrom: optionalDate,
   deadlineTo: optionalDate,
@@ -300,7 +299,8 @@ app.get("/api/v1/tenders", { preHandler: requireUser }, async (request, reply) =
   if (!parsed.success) {
     return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
   }
-  return searchTenders(parsed.data);
+  const query = request.url.includes("?") ? request.url.slice(request.url.indexOf("?") + 1) : "";
+  return searchTenders({ ...parsed.data, cpv: cpvPrefixesFromQuery(query) });
 });
 
 const contractQuery = z.object({
@@ -313,7 +313,6 @@ const contractQuery = z.object({
     z.enum(["empreitada", "concessao", "acordo-quadro", "servicos"]).optional(),
   ),
   announcement: optionalText,
-  cpv: optionalText,
   minPrice: optionalNumber,
   maxPrice: optionalNumber,
   dateFrom: optionalDate,
@@ -331,7 +330,8 @@ app.get("/api/v1/contracts", { preHandler: requireUser }, async (request, reply)
   if (!parsed.success) {
     return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
   }
-  return searchContracts(parsed.data);
+  const query = request.url.includes("?") ? request.url.slice(request.url.indexOf("?") + 1) : "";
+  return searchContracts({ ...parsed.data, cpv: cpvPrefixesFromQuery(query) });
 });
 
 app.get("/api/v1/contracts/:id", { preHandler: requireUser }, async (request, reply) => {

@@ -1,10 +1,9 @@
-import { cpvPrefix } from "./cpv.js";
 import { pool } from "./db.js";
 
 export type TenderFilters = {
   q?: string;
   region?: string;
-  cpv?: string;
+  cpv?: string[];
   alvaraCategory?: string;
   deadlineFrom?: string;
   deadlineTo?: string;
@@ -50,7 +49,10 @@ export async function searchTenders(filters: TenderFilters) {
         WHERE code ILIKE $2 ESCAPE '\\'
       ))`,
     `($3::text IS NULL OR t.district = $3)`,
-    `($4::text IS NULL OR cpv_stem_text(t.cpv_codes) LIKE '%|' || $4 || '%')`,
+    `($4::text[] IS NULL OR EXISTS (
+        SELECT 1 FROM unnest($4::text[]) AS prefix
+        WHERE cpv_stem_text(t.cpv_codes) LIKE '%|' || prefix || '%'
+      ))`,
     `($5::text IS NULL OR EXISTS (
         SELECT 1 FROM tender_alvara_requirements ar
         JOIN alvara_subcategories s ON s.id = ar.subcategory_id
@@ -70,7 +72,7 @@ export async function searchTenders(filters: TenderFilters) {
     filters.q ? likeContains(filters.q) : null,
     filters.q ? likePrefix(filters.q) : null,
     filters.region && filters.region !== "todos" ? filters.region : null,
-    cpvPrefix(filters.cpv),
+    filters.cpv && filters.cpv.length > 0 ? filters.cpv : null,
     filters.alvaraCategory || null,
     filters.deadlineFrom ?? null,
     filters.deadlineTo ?? null,

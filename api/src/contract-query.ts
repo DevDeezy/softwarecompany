@@ -1,4 +1,3 @@
-import { cpvPrefix } from "./cpv.js";
 import { pool } from "./db.js";
 import { buildDetail } from "./record-details.js";
 
@@ -9,7 +8,7 @@ export type ContractFilters = {
   procedure?: string;
   contractType?: string;
   announcement?: string;
-  cpv?: string;
+  cpv?: string[];
   minPrice?: number;
   maxPrice?: number;
   dateFrom?: string;
@@ -60,7 +59,10 @@ export async function searchContracts(filters: ContractFilters) {
     `($9::numeric IS NULL OR c.price <= $9)`,
     `($10::date IS NULL OR c.publication_date >= $10)`,
     `($11::date IS NULL OR c.publication_date <= $11)`,
-    `($12::text IS NULL OR cpv_stem_text(c.cpv_codes) LIKE '%|' || $12 || '%')`,
+    `($12::text[] IS NULL OR EXISTS (
+        SELECT 1 FROM unnest($12::text[]) AS prefix
+        WHERE cpv_stem_text(c.cpv_codes) LIKE '%|' || prefix || '%'
+      ))`,
   ];
   const params = [
     filters.q ? likeContains(filters.q) : null,
@@ -74,7 +76,7 @@ export async function searchContracts(filters: ContractFilters) {
     filters.maxPrice ?? null,
     filters.dateFrom ?? null,
     filters.dateTo ?? null,
-    cpvPrefix(filters.cpv),
+    filters.cpv && filters.cpv.length > 0 ? filters.cpv : null,
   ];
   const whereSql = where.join(" AND ");
   const [total, rows] = await Promise.all([
