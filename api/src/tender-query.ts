@@ -51,7 +51,10 @@ export async function searchTenders(filters: TenderFilters) {
       ))`,
     `($3::text IS NULL
       OR immutable_unaccent(t.district) ILIKE immutable_unaccent($3) ESCAPE '\\'
-      OR immutable_unaccent(t.municipality) ILIKE immutable_unaccent($3) ESCAPE '\\')`,
+      OR immutable_unaccent(t.municipality) ILIKE immutable_unaccent($3) ESCAPE '\\'
+      OR immutable_unaccent(t.contracting_authority_name) ILIKE immutable_unaccent($3) ESCAPE '\\'
+      OR immutable_unaccent(t.title) ILIKE immutable_unaccent($3) ESCAPE '\\'
+      OR immutable_unaccent(t.object) ILIKE immutable_unaccent($3) ESCAPE '\\')`,
     `($4::text[] IS NULL OR EXISTS (
         SELECT 1 FROM unnest($4::text[]) AS prefix
         WHERE cpv_stem_text(t.cpv_codes) LIKE '%|' || prefix || '%'

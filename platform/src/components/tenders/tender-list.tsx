@@ -280,7 +280,7 @@ export function TenderList() {
             <Input
               value={locationInput}
               onChange={(event) => setLocationInput(event.target.value)}
-              placeholder="Distrito ou concelho"
+              placeholder="Concelho, entidade ou texto do anúncio"
               className="h-8"
               aria-label="Filtrar concursos por local"
             />

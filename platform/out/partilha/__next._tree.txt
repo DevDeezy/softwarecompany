@@ -3,4 +3,4 @@
 :HL["/softwarecompany/platform/_next/static/media/c0680f1bdb3a2e90-s.p.1gsd1jahc5dg_.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"partilha","h":96,"c":"$Q2"}]]
-0:{"b":"55gq-_7CtzV5xAi290yYs","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"c2kTCNHP_G5Z3qc8h28rI","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
