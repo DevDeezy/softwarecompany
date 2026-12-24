@@ -637,8 +637,8 @@ export async function fetchDashboard() {
   }>("/api/v1/dashboard")
 }
 
-export async function fetchProposals() {
-  return request<{ data: { id: string; title: string; status: string; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals")
+export async function fetchProposals(signal?: AbortSignal) {
+  return request<{ data: { id: string; title: string; status: string; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals", { signal })
 }
 
 export async function fetchProposal(id: string, signal?: AbortSignal) {

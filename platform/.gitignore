@@ -15,7 +15,7 @@
 
 # next.js
 /.next/
-/out/
+# The static export in /out is committed so GitHub Pages can publish it.
 
 # production
 /build
