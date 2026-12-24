@@ -31,6 +31,8 @@ export function ContractList() {
   const [maxPrice, setMaxPrice] = useState("")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
+  const [locationInput, setLocationInput] = useState("")
+  const [location, setLocation] = useState("")
   const [sort, setSort] = useState("published-desc")
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
@@ -47,6 +49,11 @@ export function ContractList() {
   }, [qInput])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setLocation(locationInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [locationInput])
+
+  useEffect(() => {
     if (!initialUrl) return
     setQInput(initialUrl.q)
     setQ(initialUrl.q)
@@ -58,6 +65,8 @@ export function ContractList() {
     setMaxPrice(initialUrl.maxPrice)
     setDateFrom(initialUrl.dateFrom)
     setDateTo(initialUrl.dateTo)
+    setLocationInput(initialUrl.location)
+    setLocation(initialUrl.location)
     setSort(initialUrl.sort)
     setPage(initialUrl.page)
     setReady(true)
@@ -79,9 +88,10 @@ export function ContractList() {
         sort,
         page,
         includeSubcodes,
+        location,
       }),
     )
-  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page, includeSubcodes])
+  }, [ready, q, cpvCodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page, includeSubcodes, location])
 
   useEffect(() => {
     if (!ready) return
@@ -90,7 +100,7 @@ export function ContractList() {
       return
     }
     setPage(1)
-  }, [ready, q, [...cpvCodes].sort().join(","), includeSubcodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
+  }, [ready, q, [...cpvCodes].sort().join(","), includeSubcodes, location, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort])
 
   useEffect(() => {
     if (!remote || !ready) return
@@ -106,6 +116,7 @@ export function ContractList() {
       maxPrice: maxPrice || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
+      location: location || undefined,
       sort: sort as "published-desc" | "price-desc" | "price-asc" | "signed-desc",
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
@@ -128,7 +139,7 @@ export function ContractList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, q, cpvCodes, includeSubcodes, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
+  }, [remote, ready, q, cpvCodes, includeSubcodes, location, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
   if (!remote) {
     return (
@@ -187,6 +198,16 @@ export function ContractList() {
             <Input value={maxPrice} onChange={(event) => setMaxPrice(event.target.value.replace(/[^\d]/g, ""))} className="h-8" />
           </div>
           <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Local</Label>
+            <Input
+              value={locationInput}
+              onChange={(event) => setLocationInput(event.target.value)}
+              placeholder="Concelho ou local de execução"
+              className="h-8"
+              aria-label="Filtrar contratos por local"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
             <Label className="text-xs font-medium text-muted-foreground">Publicação desde</Label>
             <Input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="h-8" />
           </div>
@@ -222,6 +243,8 @@ export function ContractList() {
               setMaxPrice("")
               setDateFrom("")
               setDateTo("")
+              setLocationInput("")
+              setLocation("")
               setSort("published-desc")
               setPage(1)
             }}

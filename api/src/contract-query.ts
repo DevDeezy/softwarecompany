@@ -14,6 +14,7 @@ export type ContractFilters = {
   maxPrice?: number;
   dateFrom?: string;
   dateTo?: string;
+  location?: string;
   sort: "published-desc" | "published-asc" | "price-desc" | "price-asc" | "signed-desc";
   limit: number;
   offset: number;
@@ -64,6 +65,7 @@ export async function searchContracts(filters: ContractFilters) {
         SELECT 1 FROM unnest($12::text[]) AS prefix
         WHERE cpv_stem_text(c.cpv_codes) LIKE '%|' || prefix || '%'
       ))`,
+    `($13::text IS NULL OR immutable_unaccent(c.execution_place) ILIKE immutable_unaccent($13) ESCAPE '\\')`,
   ];
   const params = [
     filters.q ? likeContains(filters.q) : null,
@@ -78,6 +80,7 @@ export async function searchContracts(filters: ContractFilters) {
     filters.dateFrom ?? null,
     filters.dateTo ?? null,
     filters.cpv && filters.cpv.length > 0 ? filters.cpv : null,
+    filters.location ? likeContains(filters.location) : null,
   ];
   const whereSql = where.join(" AND ");
   const [total, rows] = await Promise.all([
@@ -94,7 +97,7 @@ export async function searchContracts(filters: ContractFilters) {
          FROM contracts c
         WHERE ${whereSql}
         ORDER BY ${ORDER_BY[filters.sort]}
-        LIMIT $13 OFFSET $14`,
+        LIMIT $14 OFFSET $15`,
       [...params, filters.limit, filters.offset],
     ),
   ]);

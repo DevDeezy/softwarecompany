@@ -202,6 +202,7 @@ export async function fetchCpvSuggestions(q: string) {
 export type TenderQuery = {
   q?: string
   region?: string
+  location?: string
   cpv?: string | string[]
   cpvSub?: string
   alvaraCategory?: string
@@ -297,6 +298,7 @@ export type ContractQuery = {
   maxPrice?: string
   dateFrom?: string
   dateTo?: string
+  location?: string
   sort?: "published-desc" | "published-asc" | "price-desc" | "price-asc" | "signed-desc"
   limit?: number
   offset?: number

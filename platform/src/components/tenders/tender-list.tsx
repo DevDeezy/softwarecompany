@@ -61,6 +61,8 @@ export function TenderList() {
   const [debouncedQ, setDebouncedQ] = useState(DEFAULT_FILTERS.q)
   const [cpvCodes, setCpvCodes] = useState<string[]>([])
   const [includeSubcodes, setIncludeSubcodes] = useState(true)
+  const [locationInput, setLocationInput] = useState("")
+  const [location, setLocation] = useState("")
   const [page, setPage] = useState(1)
   const [ready, setReady] = useState(false)
   const pageResetArmed = useRef(false)
@@ -76,12 +78,19 @@ export function TenderList() {
   }, [qInput])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setLocation(locationInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [locationInput])
+
+  useEffect(() => {
     if (!initialUrl) return
     setFilters(initialUrl.filters)
     setQInput(initialUrl.filters.q)
     setDebouncedQ(initialUrl.filters.q)
     setCpvCodes(parseCpvList(initialUrl.cpv))
     setIncludeSubcodes(initialUrl.includeSubcodes)
+    setLocationInput(initialUrl.location)
+    setLocation(initialUrl.location)
     setPage(initialUrl.page)
     setReady(true)
   }, [initialUrl])
@@ -90,9 +99,9 @@ export function TenderList() {
     if (!ready) return
     writeManagedQuery(
       TENDER_QUERY_KEYS,
-      tenderQueryValues({ ...filters, q: debouncedQ }, cpvCodes.join(","), page, includeSubcodes),
+      tenderQueryValues({ ...filters, q: debouncedQ }, cpvCodes.join(","), page, includeSubcodes, location),
     )
-  }, [ready, debouncedQ, cpvCodes, filters, page, includeSubcodes])
+  }, [ready, debouncedQ, cpvCodes, filters, page, includeSubcodes, location])
 
   useEffect(() => {
     if (!ready) return
@@ -106,6 +115,7 @@ export function TenderList() {
     debouncedQ,
     [...cpvCodes].sort().join(","),
     includeSubcodes,
+    location,
     filters.categoryId,
     filters.subcategoryId,
     filters.contractType,
@@ -133,6 +143,7 @@ export function TenderList() {
       cpvSub: includeSubcodes ? undefined : "0",
       alvaraCategory: alvara,
       deadlineTo: filters.deadlineUntil || undefined,
+      location: location || undefined,
       contractType: filters.contractType !== "todos" ? filters.contractType : undefined,
       procedure: filters.procedure !== "todos" ? filters.procedure : undefined,
       minValue: filters.minValue || undefined,
@@ -160,7 +171,7 @@ export function TenderList() {
     return () => {
       cancelled = true
     }
-  }, [remote, ready, debouncedQ, cpvCodes, includeSubcodes, filters, page])
+  }, [remote, ready, debouncedQ, cpvCodes, includeSubcodes, location, filters, page])
 
   function patch(partial: Partial<TenderFilters>) {
     setFilters((current) => {
@@ -265,6 +276,16 @@ export function TenderList() {
             onChange={(maxValue) => patch({ maxValue })}
           />
           <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Local</Label>
+            <Input
+              value={locationInput}
+              onChange={(event) => setLocationInput(event.target.value)}
+              placeholder="Distrito ou concelho"
+              className="h-8"
+              aria-label="Filtrar concursos por local"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
             <Label className="text-xs font-medium text-muted-foreground">Prazo até</Label>
             <Input
               type="date"
@@ -318,6 +339,8 @@ export function TenderList() {
                 setDebouncedQ("")
                 setCpvCodes([])
                 setIncludeSubcodes(true)
+                setLocationInput("")
+                setLocation("")
                 setPage(1)
               }}
             >

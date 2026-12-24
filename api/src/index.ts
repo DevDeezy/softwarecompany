@@ -245,6 +245,7 @@ const optionalNumber = z.preprocess(
 const tenderQuery = z.object({
   q: optionalText,
   region: optionalText,
+  location: optionalText,
   alvaraCategory: optionalText,
   deadlineFrom: optionalDate,
   deadlineTo: optionalDate,
@@ -320,6 +321,7 @@ const contractQuery = z.object({
   maxPrice: optionalNumber,
   dateFrom: optionalDate,
   dateTo: optionalDate,
+  location: optionalText,
   sort: z.preprocess(
     (value) => (value === "" || value === undefined ? undefined : value),
     z.enum(["published-desc", "published-asc", "price-desc", "price-asc", "signed-desc"]).default("published-desc"),

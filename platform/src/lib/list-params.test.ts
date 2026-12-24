@@ -36,6 +36,8 @@ test("tender filters round-trip without default noise", () => {
   assert.equal(again.filters.sort, "valor-desc")
   assert.equal(again.cpv, "45000000-7,45233140-2")
   assert.equal(again.page, 3)
+  assert.equal(readTenderQuery("?local=Matosinhos").location, "Matosinhos")
+  assert.equal(tenderQueryValues(readTenderQuery("").filters, "", 1, true, "Porto").local, "Porto")
   const defaults = tenderQueryValues(readTenderQuery("").filters, "", 1)
   assert.equal(defaults.q, "")
   assert.equal(defaults.estado, "")
@@ -58,7 +60,9 @@ test("contract dates, price and sort survive the query string", () => {
     sort: "price-asc",
     page: 2,
     includeSubcodes: true,
+    location: "",
   })
+  assert.equal(readContractQuery("?local=Coimbra").location, "Coimbra")
   assert.equal(readContractQuery("?cpv=45000000-7&cpvSub=0").includeSubcodes, false)
   const values = contractQueryValues(query)
   assert.equal(readContractQuery(new URLSearchParams(values).toString()).sort, "price-asc")

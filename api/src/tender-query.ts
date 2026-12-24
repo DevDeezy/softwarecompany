@@ -3,6 +3,7 @@ import { pool } from "./db.js";
 export type TenderFilters = {
   q?: string;
   region?: string;
+  location?: string;
   cpv?: string[];
   alvaraCategory?: string;
   deadlineFrom?: string;
@@ -48,7 +49,9 @@ export async function searchTenders(filters: TenderFilters) {
         SELECT 1 FROM unnest(t.cpv_codes) code
         WHERE code ILIKE $2 ESCAPE '\\'
       ))`,
-    `($3::text IS NULL OR t.district = $3)`,
+    `($3::text IS NULL
+      OR immutable_unaccent(t.district) ILIKE immutable_unaccent($3) ESCAPE '\\'
+      OR immutable_unaccent(t.municipality) ILIKE immutable_unaccent($3) ESCAPE '\\')`,
     `($4::text[] IS NULL OR EXISTS (
         SELECT 1 FROM unnest($4::text[]) AS prefix
         WHERE cpv_stem_text(t.cpv_codes) LIKE '%|' || prefix || '%'
@@ -71,7 +74,9 @@ export async function searchTenders(filters: TenderFilters) {
   const params = [
     filters.q ? likeContains(filters.q) : null,
     filters.q ? likePrefix(filters.q) : null,
-    filters.region && filters.region !== "todos" ? filters.region : null,
+    (filters.location || filters.region) && (filters.location || filters.region) !== "todos"
+      ? likeContains(filters.location || filters.region || "")
+      : null,
     filters.cpv && filters.cpv.length > 0 ? filters.cpv : null,
     filters.alvaraCategory || null,
     filters.deadlineFrom ?? null,
