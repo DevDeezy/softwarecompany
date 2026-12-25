@@ -37,7 +37,7 @@ import { searchTenders } from "./tender-query.js";
 import { registerCompanyRoutes } from "./companies.js";
 import { registerFollowRoutes } from "./follows.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 });
 
 const allowedOrigins = [
   "https://www.diogomendes.me",
@@ -464,7 +464,7 @@ app.get("/api/v1/proposals/:id", { preHandler: requireUser }, async (request, re
 });
 
 const sectionsSchema = z
-  .record(z.string().min(1).max(80), z.string().max(100_000))
+  .record(z.string().min(1).max(80), z.string().max(8_000_000))
   .refine((sections) => Object.keys(sections).length <= 40, { message: "Demasiados documentos." });
 const createProposalBody = z.object({
   tenderId: z.string().uuid(),

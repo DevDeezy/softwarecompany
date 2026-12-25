@@ -140,11 +140,15 @@ export function ProposalEditor({ id }: { id: string }) {
   }
 
   function exportPdf(scope: "documento" | "proposta") {
+    void exportPdfFile(scope)
+  }
+
+  async function exportPdfFile(scope: "documento" | "proposta") {
     const source = currentSections()
     const docs = scope === "documento" && activeDocument
       ? [{ title: activeDocument.title, html: sectionHtml(source[activeDocument.id]) }]
       : listDocuments(source).map((document) => ({ title: document.title, html: sectionHtml(source[document.id]) }))
-    downloadProposalPdf(
+    await downloadProposalPdf(
       {
         title: proposalTitle,
         companyName: company.name,

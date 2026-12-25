@@ -12,6 +12,7 @@ import {
   type ProposalDocument,
   type ProposalLayout,
 } from "@/lib/proposal-document"
+import { fileToProposalImage, imageHtml, isProposalImage } from "@/lib/proposal-image"
 import { cn } from "@/lib/utils"
 
 export type WordHeader = {
@@ -79,6 +80,9 @@ export function ProposalWord({
   const [replaceText, setReplaceText] = useState("")
   const [tableOpen, setTableOpen] = useState(false)
   const [fieldsOpen, setFieldsOpen] = useState(false)
+  const [dropActive, setDropActive] = useState(false)
+  const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const editors = useRef<Record<string, HTMLDivElement | null>>({})
   const painter = useRef<string | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -154,8 +158,41 @@ export function ProposalWord({
   }
 
   async function pasteText() {
+    try {
+      const items = await navigator.clipboard.read()
+      for (const item of items) {
+        const type = item.types.find((entry) => entry.startsWith("image/"))
+        if (!type) continue
+        const blob = await item.getType(type)
+        await insertImageFiles([new File([blob], "imagem", { type })])
+        return
+      }
+    } catch {
+      // Clipboard image access can be blocked; fall back to text.
+    }
     const text = await navigator.clipboard.readText()
     command("insertText", text)
+  }
+
+  async function insertImageFiles(files: File[]) {
+    const images = files.filter(isProposalImage)
+    if (images.length === 0) return
+    for (const file of images) {
+      const image = await fileToProposalImage(file)
+      insertHtml(imageHtml(image.dataUrl, image.alt))
+    }
+  }
+
+  function selectImage(target: EventTarget | null) {
+    if (target instanceof HTMLImageElement) setSelectedImage(target)
+    else setSelectedImage(null)
+  }
+
+  function updateSelectedImage(change: (image: HTMLImageElement) => void) {
+    if (!selectedImage) return
+    change(selectedImage)
+    commit(activeId)
+    setSelectedImage(selectedImage)
   }
 
   function capturePainter() {
@@ -347,7 +384,8 @@ export function ProposalWord({
         {tab === "inserir" ? (
           <Group label="Inserir">
             <div className="relative">
-              <RibbonButton label="Tabela" onClick={() => setTableOpen((open) => !open)} disabled={!canEdit} />
+              <RibbonButton label="Imagem" onClick={() => fileRef.current?.click()} disabled={!canEdit} />
+            <RibbonButton label="Tabela" onClick={() => setTableOpen((open) => !open)} disabled={!canEdit} />
               {tableOpen ? (
                 <div className="absolute z-10 mt-1 grid grid-cols-4 gap-1 rounded border bg-white p-2">
                   {Array.from({ length: 16 }, (_, index) => {
@@ -431,7 +469,46 @@ export function ProposalWord({
         </div>
       ) : null}
 
-      <div className={cn("grid gap-4 bg-[#e8ebf0] p-4", mode === "lado" ? "xl:grid-cols-2" : "")}>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          void insertImageFiles([...(event.target.files ?? [])])
+          event.target.value = ""
+        }}
+      />
+      {selectedImage && canEdit ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#d8dde6] bg-white px-3 py-2 text-xs">
+          <span>Imagem</span>
+          {["25%", "50%", "75%", "100%"].map((width) => (
+            <button key={width} type="button" onClick={() => updateSelectedImage((image) => { image.style.width = width; image.style.maxWidth = "100%"; image.setAttribute("width", width) })}>
+              {width}
+            </button>
+          ))}
+          <button type="button" onClick={() => updateSelectedImage((image) => { image.style.display = "block"; image.style.marginLeft = "0"; image.style.marginRight = "auto" })}>Esquerda</button>
+          <button type="button" onClick={() => updateSelectedImage((image) => { image.style.display = "block"; image.style.marginLeft = "auto"; image.style.marginRight = "auto" })}>Centro</button>
+          <button type="button" onClick={() => updateSelectedImage((image) => { image.style.display = "block"; image.style.marginLeft = "auto"; image.style.marginRight = "0" })}>Direita</button>
+          <button type="button" onClick={() => { selectedImage.remove(); setSelectedImage(null); commit(activeId) }}>Remover</button>
+        </div>
+      ) : null}
+      <div
+        className={cn("grid gap-4 bg-[#e8ebf0] p-4", mode === "lado" ? "xl:grid-cols-2" : "", dropActive && "ring-2 ring-[#1b4f9c]")}
+        onDragOver={(event) => {
+          if (!canEdit) return
+          event.preventDefault()
+          setDropActive(true)
+        }}
+        onDragLeave={() => setDropActive(false)}
+        onDrop={(event) => {
+          if (!canEdit) return
+          event.preventDefault()
+          setDropActive(false)
+          void insertImageFiles([...event.dataTransfer.files])
+        }}
+      >
         {mode !== "previsualizar" ? (
           <div className="overflow-auto">
             <article
@@ -439,6 +516,34 @@ export function ProposalWord({
               className={cn("proposal-sheet mx-auto bg-white text-neutral-900 shadow-md", `proposal-theme-${layout.theme}`)}
               style={{ width: sheetWidth, minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}
               onMouseUp={applyPainter}
+              onClick={(event) => selectImage(event.target)}
+              onPointerDown={(event) => {
+                if (!(event.target instanceof HTMLImageElement) || !canEdit) return
+                const image = event.target
+                const startX = event.clientX
+                const startWidth = image.getBoundingClientRect().width
+                const parentWidth = image.parentElement?.getBoundingClientRect().width || startWidth
+                function move(moveEvent: PointerEvent) {
+                  const next = Math.max(15, Math.min(100, ((startWidth + moveEvent.clientX - startX) / parentWidth) * 100))
+                  image.style.width = `${Math.round(next)}%`
+                  image.style.maxWidth = "100%"
+                  image.setAttribute("width", `${Math.round(next)}%`)
+                }
+                function stop() {
+                  window.removeEventListener("pointermove", move)
+                  window.removeEventListener("pointerup", stop)
+                  commit(activeId)
+                }
+                window.addEventListener("pointermove", move)
+                window.addEventListener("pointerup", stop)
+              }}
+              onPaste={(event) => {
+                const files = [...event.clipboardData.files]
+                if (files.some(isProposalImage)) {
+                  event.preventDefault()
+                  void insertImageFiles(files)
+                }
+              }}
             >
               {layout.headerFooter ? <Letterhead header={header} marginClass={marginClass} /> : null}
               <div className={cn("proposal-sheet-body py-4", marginClass)}>

@@ -39,10 +39,10 @@ type DocumentMeta = {
 
 const ALLOWED = new Set([
   "P", "H1", "H2", "H3", "UL", "OL", "LI", "BR", "HR", "STRONG", "B", "EM", "I", "U", "S", "STRIKE",
-  "SUB", "SUP", "DIV", "SPAN", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "BLOCKQUOTE", "MARK",
+  "SUB", "SUP", "DIV", "SPAN", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "BLOCKQUOTE", "MARK", "IMG", "FIGURE",
 ])
 
-const STYLE_PROPS = ["textAlign", "fontFamily", "fontSize", "color", "backgroundColor", "fontWeight", "fontStyle", "textDecoration", "lineHeight", "marginLeft"] as const
+const STYLE_PROPS = ["textAlign", "fontFamily", "fontSize", "color", "backgroundColor", "fontWeight", "fontStyle", "textDecoration", "lineHeight", "marginLeft", "width", "maxWidth", "display", "marginRight", "margin"] as const
 
 export function escapeHtml(value: string) {
   return value
@@ -53,7 +53,7 @@ export function escapeHtml(value: string) {
 }
 
 export function looksLikeHtml(value: string) {
-  return /<\/?(p|h1|h2|h3|ul|ol|li|br|hr|strong|em|u|div|table|span|blockquote)\b/i.test(value)
+  return /<\/?(p|h1|h2|h3|ul|ol|li|br|hr|strong|em|u|div|table|span|blockquote|img|figure)\b/i.test(value)
 }
 
 export function plainTextToHtml(value: string) {
@@ -87,10 +87,31 @@ function cleanNode(node: Element) {
     }
     const kept = child instanceof HTMLElement ? keptStyle(child) : ""
     const pageBreak = child instanceof HTMLElement && child.dataset.pageBreak === "true"
+    const image = child.tagName === "IMG" ? safeImage(child) : null
     for (const attr of [...child.attributes]) child.removeAttribute(attr.name)
+    if (child.tagName === "IMG") {
+      if (!image) {
+        child.remove()
+        continue
+      }
+      child.setAttribute("src", image.src)
+      if (image.alt) child.setAttribute("alt", image.alt)
+      if (image.width) child.setAttribute("width", image.width)
+    }
     if (kept) child.setAttribute("style", kept)
     if (pageBreak) child.setAttribute("data-page-break", "true")
     cleanNode(child)
+  }
+}
+
+function safeImage(element: Element) {
+  const src = element.getAttribute("src") ?? ""
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(src)) return null
+  const width = element.getAttribute("width") ?? ""
+  return {
+    src,
+    alt: (element.getAttribute("alt") ?? "").slice(0, 200),
+    width: /^\d{1,3}%$/.test(width) || /^\d{1,4}$/.test(width) ? width : "",
   }
 }
 

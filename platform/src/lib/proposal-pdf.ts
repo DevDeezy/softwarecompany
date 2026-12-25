@@ -27,7 +27,7 @@ type Run = {
 
 const MARGINS = { normal: 20, estreita: 12, larga: 28 }
 
-export function downloadProposalPdf(input: ProposalPdfInput, filename: string) {
+export async function downloadProposalPdf(input: ProposalPdfInput, filename: string) {
   const layout = input.layout ?? DEFAULT_LAYOUT
   const landscape = layout.orientation === "horizontal"
   const pageWidth = landscape ? 297 : 210
@@ -93,7 +93,7 @@ export function downloadProposalPdf(input: ProposalPdfInput, filename: string) {
   }
   cursor.y += 4
 
-  input.documents.forEach((document, index) => {
+  for (const [index, document] of input.documents.entries()) {
     ensure(12)
     doc.setTextColor(...headingColor)
     doc.setFont("times", "bold")
@@ -102,7 +102,7 @@ export function downloadProposalPdf(input: ProposalPdfInput, filename: string) {
     const headingLines = doc.splitTextToSize(heading, contentWidth) as string[]
     doc.text(headingLines, margin, cursor.y)
     cursor.y += headingLines.length * 6 + 2
-    writeHtml(doc, sectionHtml(document.html), {
+    await writeHtml(doc, sectionHtml(document.html), {
       margin,
       pageWidth,
       contentWidth,
@@ -111,13 +111,13 @@ export function downloadProposalPdf(input: ProposalPdfInput, filename: string) {
       headingColor,
     })
     cursor.y += 4
-  })
+  }
 
   footer()
   doc.save(filename)
 }
 
-function writeHtml(
+async function writeHtml(
   doc: jsPDF,
   html: string,
   ctx: {
@@ -132,10 +132,10 @@ function writeHtml(
   const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html")
   const root = parsed.body.firstElementChild
   if (!root) return
-  for (const node of [...root.childNodes]) writeNode(doc, node, ctx, "left")
+  for (const node of [...root.childNodes]) await writeNode(doc, node, ctx, "left")
 }
 
-function writeNode(
+async function writeNode(
   doc: jsPDF,
   node: ChildNode,
   ctx: {
@@ -166,6 +166,18 @@ function writeNode(
     return
   }
   const nextAlign = readAlign(node) ?? align
+  if (node.tagName === "IMG") {
+    await writeImage(doc, node, ctx, nextAlign)
+    return
+  }
+  if (node.tagName === "FIGURE") {
+    for (const child of [...node.childNodes]) await writeNode(doc, child, ctx, nextAlign)
+    return
+  }
+  if (node.tagName === "P" && node.querySelector("img")) {
+    for (const child of [...node.childNodes]) await writeNode(doc, child, ctx, nextAlign)
+    return
+  }
   if (node.tagName === "TABLE") {
     writeTable(doc, node, ctx)
     return
@@ -190,6 +202,37 @@ function writeNode(
     return
   }
   writeRuns(doc, collectRuns(node, { bold: false, italic: false, underline: false, strike: false, size: 11, color: [20, 20, 20], font: "times" }), ctx, nextAlign)
+}
+
+async function writeImage(
+  doc: jsPDF,
+  image: HTMLElement,
+  ctx: { margin: number; pageWidth: number; contentWidth: number; cursor: { y: number }; ensure: (height: number) => void },
+  align: "left" | "center" | "right" | "justify",
+) {
+  const src = image.getAttribute("src") ?? ""
+  if (!src.startsWith("data:image/")) return
+  const loaded = await loadImage(src)
+  const widthAttr = image.getAttribute("width") || image.style.width || "100%"
+  const ratio = widthAttr.endsWith("%") ? Math.min(1, Number.parseFloat(widthAttr) / 100) : Math.min(1, Number.parseFloat(widthAttr) / loaded.width)
+  const width = Math.max(12, ctx.contentWidth * (Number.isFinite(ratio) ? ratio : 1))
+  const height = width * (loaded.height / loaded.width)
+  ctx.ensure(height + 3)
+  const parentAlign = image.parentElement ? readAlign(image.parentElement) : null
+  const resolved = parentAlign ?? align
+  const x = resolved === "center" ? (ctx.pageWidth - width) / 2 : resolved === "right" ? ctx.pageWidth - ctx.margin - width : ctx.margin
+  const format = src.includes("image/png") ? "PNG" : src.includes("image/webp") ? "WEBP" : "JPEG"
+  doc.addImage(src, format, x, ctx.cursor.y, width, height)
+  ctx.cursor.y += height + 3
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error("Não foi possível ler a imagem."))
+    image.src = src
+  })
 }
 
 function writeTable(

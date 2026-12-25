@@ -166,6 +166,10 @@
   padding: 0.25rem 0.4rem;
   min-width: 2rem;
 }
+.proposal-sheet-body img {
+  max-width: 100%;
+  height: auto;
+}
 .proposal-sheet-body [data-page-break="true"] {
   margin: 1rem 0;
   border-top: 1px dashed #94a3b8;
