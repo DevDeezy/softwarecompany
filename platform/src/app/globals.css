@@ -155,3 +155,32 @@
   margin: 0.8rem 0;
   border-color: #d4d4d4;
 }
+.proposal-sheet-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+}
+.proposal-sheet-body td,
+.proposal-sheet-body th {
+  border: 1px solid #c5cdd8;
+  padding: 0.25rem 0.4rem;
+  min-width: 2rem;
+}
+.proposal-sheet-body [data-page-break="true"] {
+  margin: 1rem 0;
+  border-top: 1px dashed #94a3b8;
+  color: #64748b;
+  font-size: 0.75rem;
+  text-align: center;
+}
+.proposal-theme-portico h1,
+.proposal-theme-portico h2,
+.proposal-theme-portico h3 { color: #1b4f9c; }
+.proposal-theme-minimal h1,
+.proposal-theme-minimal h2,
+.proposal-theme-minimal h3 { color: #444; font-weight: 500; }
+@media print {
+  body * { visibility: hidden; }
+  .proposal-sheet, .proposal-sheet * { visibility: visible; }
+  .proposal-sheet { position: absolute; left: 0; top: 0; box-shadow: none; }
+}

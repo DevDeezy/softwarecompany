@@ -17,12 +17,32 @@ export type DocBlock = {
   items: string[]
 }
 
+export type ProposalLayout = {
+  theme: "classico" | "portico" | "minimal"
+  margins: "normal" | "estreita" | "larga"
+  orientation: "vertical" | "horizontal"
+  headerFooter: boolean
+}
+
+export const DEFAULT_LAYOUT: ProposalLayout = {
+  theme: "classico",
+  margins: "normal",
+  orientation: "vertical",
+  headerFooter: true,
+}
+
 type DocumentMeta = {
   order: string[]
   titles: Record<string, string>
+  layout?: Partial<ProposalLayout>
 }
 
-const ALLOWED = new Set(["P", "H1", "H2", "H3", "UL", "OL", "LI", "BR", "HR", "STRONG", "B", "EM", "I", "U", "DIV", "SPAN"])
+const ALLOWED = new Set([
+  "P", "H1", "H2", "H3", "UL", "OL", "LI", "BR", "HR", "STRONG", "B", "EM", "I", "U", "S", "STRIKE",
+  "SUB", "SUP", "DIV", "SPAN", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "BLOCKQUOTE", "MARK",
+])
+
+const STYLE_PROPS = ["textAlign", "fontFamily", "fontSize", "color", "backgroundColor", "fontWeight", "fontStyle", "textDecoration", "lineHeight", "marginLeft"] as const
 
 export function escapeHtml(value: string) {
   return value
@@ -33,7 +53,7 @@ export function escapeHtml(value: string) {
 }
 
 export function looksLikeHtml(value: string) {
-  return /<\/?(p|h1|h2|h3|ul|ol|li|br|hr|strong|em|u|div)\b/i.test(value)
+  return /<\/?(p|h1|h2|h3|ul|ol|li|br|hr|strong|em|u|div|table|span|blockquote)\b/i.test(value)
 }
 
 export function plainTextToHtml(value: string) {
@@ -65,13 +85,24 @@ function cleanNode(node: Element) {
       child.replaceWith(...child.childNodes)
       continue
     }
-    const align = child instanceof HTMLElement ? child.style.textAlign : ""
+    const kept = child instanceof HTMLElement ? keptStyle(child) : ""
+    const pageBreak = child instanceof HTMLElement && child.dataset.pageBreak === "true"
     for (const attr of [...child.attributes]) child.removeAttribute(attr.name)
-    if (align === "center" || align === "right" || align === "justify" || align === "left") {
-      child.setAttribute("style", `text-align:${align}`)
-    }
+    if (kept) child.setAttribute("style", kept)
+    if (pageBreak) child.setAttribute("data-page-break", "true")
     cleanNode(child)
   }
+}
+
+function keptStyle(element: HTMLElement) {
+  return STYLE_PROPS.map((prop) => {
+    const value = element.style[prop]
+    if (!value || /url\(|expression|javascript/i.test(value)) return ""
+    const css = prop.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+    return `${css}:${value}`
+  })
+    .filter(Boolean)
+    .join(";")
 }
 
 function readMeta(sections: Record<string, string>): DocumentMeta {
@@ -82,9 +113,20 @@ function readMeta(sections: Record<string, string>): DocumentMeta {
     return {
       order: Array.isArray(parsed.order) ? parsed.order.filter((id) => typeof id === "string") : [],
       titles: parsed.titles && typeof parsed.titles === "object" ? parsed.titles : {},
+      layout: parsed.layout,
     }
   } catch {
     return { order: [], titles: {} }
+  }
+}
+
+export function readLayout(sections: Record<string, string>): ProposalLayout {
+  const layout = readMeta(sections).layout ?? {}
+  return {
+    theme: layout.theme === "portico" || layout.theme === "minimal" ? layout.theme : "classico",
+    margins: layout.margins === "estreita" || layout.margins === "larga" ? layout.margins : "normal",
+    orientation: layout.orientation === "horizontal" ? "horizontal" : "vertical",
+    headerFooter: layout.headerFooter !== false,
   }
 }
 
@@ -107,7 +149,7 @@ export function listDocuments(sections: Record<string, string>): ProposalDocumen
   return [...standard, ...custom]
 }
 
-export function writeDocuments(sections: Record<string, string>, documents: ProposalDocument[]) {
+export function writeDocuments(sections: Record<string, string>, documents: ProposalDocument[]): Record<string, string> {
   const next: Record<string, string> = {}
   for (const document of documents) {
     next[document.id] = sections[document.id] ?? ""
@@ -115,8 +157,23 @@ export function writeDocuments(sections: Record<string, string>, documents: Prop
   next[DOCUMENT_META_KEY] = JSON.stringify({
     order: documents.filter((document) => document.custom).map((document) => document.id),
     titles: Object.fromEntries(documents.filter((document) => document.custom).map((document) => [document.id, document.title])),
+    layout: readLayout(sections),
   })
   return next
+}
+
+export function writeLayout(sections: Record<string, string>, layout: ProposalLayout): Record<string, string> {
+  const meta = readMeta(sections)
+  return {
+    ...sections,
+    [DOCUMENT_META_KEY]: JSON.stringify({ ...meta, layout }),
+  }
+}
+
+export function wordCount(html: string) {
+  const text = inlineText(sectionHtml(html)).trim()
+  if (!text) return 0
+  return text.split(/\s+/).filter(Boolean).length
 }
 
 export function htmlToBlocks(html: string): DocBlock[] {
@@ -140,8 +197,12 @@ export function htmlToBlocks(html: string): DocBlock[] {
     }
     if (!(node instanceof HTMLElement)) continue
     const align = readAlign(node)
-    if (node.tagName === "HR") {
-      blocks.push({ type: "hr", align: "left", html: "", items: [] })
+    if (node.tagName === "HR" || node.dataset.pageBreak === "true") {
+      blocks.push({ type: "hr", align: "left", html: node.dataset.pageBreak === "true" ? "page" : "", items: [] })
+      continue
+    }
+    if (node.tagName === "TABLE") {
+      blocks.push({ type: "p", align: "left", html: node.outerHTML, items: [] })
       continue
     }
     if (node.tagName === "UL" || node.tagName === "OL") {

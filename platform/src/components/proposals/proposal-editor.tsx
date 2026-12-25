@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
-import { ProposalPreview } from "@/components/proposals/proposal-preview"
+import { ProposalWord } from "@/components/proposals/proposal-word"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
@@ -14,10 +14,13 @@ import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
 import {
   listDocuments,
+  readLayout,
   sanitizeHtml,
   sectionHtml,
   writeDocuments,
+  writeLayout,
   type ProposalDocument,
+  type ProposalLayout,
 } from "@/lib/proposal-document"
 import { downloadProposalPdf } from "@/lib/proposal-pdf"
 import { coverageFor } from "@/lib/queries"
@@ -40,8 +43,9 @@ export function ProposalEditor({ id }: { id: string }) {
   const [documents, setDocuments] = useState<ProposalDocument[]>([])
   const [bufferFor, setBufferFor] = useState<string | null>(null)
   const [tender, setTender] = useState<Tender | null>(null)
-  const [mode, setMode] = useState<ViewMode>("lado")
-  const [zoom, setZoom] = useState(0.72)
+  const [mode, setMode] = useState<ViewMode>("editar")
+  const [zoom, setZoom] = useState(1)
+  const [layout, setLayout] = useState<ProposalLayout>(readLayout({}))
   const [previewScope, setPreviewScope] = useState<"documento" | "proposta">("proposta")
   const [newTitle, setNewTitle] = useState("")
   const editorRef = useRef<HTMLDivElement>(null)
@@ -91,6 +95,7 @@ export function ProposalEditor({ id }: { id: string }) {
     setBufferFor(latest.id)
     setBuffer(sections)
     setDocuments(listDocuments(sections))
+    setLayout(readLayout(sections))
     setViewingId(latest.id)
     setActive(listDocuments(sections)[0]?.id ?? "identificacao")
   }
@@ -119,14 +124,9 @@ export function ProposalEditor({ id }: { id: string }) {
   const cover = tender && tender.subcategoryId ? safeCover(tender) : null
   const proposalId = remote.id
   const proposalTitle = remote.title
-  const previewSections =
-    previewScope === "documento" && activeDocument
-      ? [{ title: activeDocument.title, html: sectionHtml(sections[activeDocument.id]) }]
-      : visibleDocuments.map((document) => ({ title: document.title, html: sectionHtml(sections[document.id]) }))
-
   function currentSections() {
     const html = editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? ""
-    return writeDocuments({ ...(buffer ?? sections), [active]: html }, documents)
+    return writeLayout(writeDocuments({ ...(buffer ?? sections), [active]: html }, documents), layout)
   }
 
   function saveVersion(nextSections = currentSections(), nextNote = note || "Versão guardada.") {
@@ -152,7 +152,9 @@ export function ProposalEditor({ id }: { id: string }) {
         tenderReference: tender?.reference ?? "",
         tenderTitle: tender?.title ?? "",
         authority: tender?.entity ?? "",
+        municipality: tender?.concelho ?? "",
         documents: docs,
+        layout,
       },
       `${proposalTitle.replace(/[^\w.-]+/g, "-").slice(0, 80) || "proposta"}.pdf`,
     )
@@ -314,80 +316,90 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
 
         <div className="grid min-w-0 gap-4">
-        {mode !== "previsualizar" ? (
-          <section className="min-w-0 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-            <h2 className="font-heading text-xl">{activeDocument?.title}</h2>
-            {canEdit ? <FormatToolbar editorRef={editorRef} /> : null}
-            <div
-              key={`${viewing.id}-${activeDocument?.id}`}
-              ref={editorRef}
-              contentEditable={canEdit}
-              suppressContentEditableWarning
-              className="proposal-sheet-body mt-3 min-h-80 rounded-lg bg-background px-3 py-2 text-sm leading-6 outline-none ring-1 ring-foreground/10"
-              dangerouslySetInnerHTML={{ __html: sectionHtml(sections[activeDocument?.id ?? "identificacao"]) }}
-            />
+          <ProposalWord
+            canEdit={canEdit}
+            header={{
+              companyName: company.name,
+              nipc: company.nipc,
+              title: remote.title,
+              tenderReference: tender?.reference ?? "",
+              tenderTitle: tender?.title ?? "",
+              authority: tender?.entity ?? "",
+              municipality: tender?.concelho ?? "",
+              deadline: tender?.deadline ?? "",
+            }}
+            documents={visibleDocuments}
+            sections={sections}
+            activeId={activeDocument?.id ?? "identificacao"}
+            layout={layout}
+            zoom={zoom}
+            mode={mode}
+            scope={previewScope}
+            onActive={setActive}
+            onSections={(next) => setBuffer(writeLayout(next, layout))}
+            onLayout={(next) => {
+              setLayout(next)
+              setBuffer((current) => writeLayout(current ?? sections, next))
+            }}
+            onZoom={setZoom}
+            onMode={setMode}
+            onScope={setPreviewScope}
+            onSave={() => saveVersion()}
+            onNewDocument={() => {
+              const title = window.prompt("Título do novo documento")?.trim()
+              if (!title) return
+              const id = `custom-${crypto.randomUUID()}`
+              const nextDocs = [...documents, { id, title, custom: true }]
+              setDocuments(nextDocs)
+              setBuffer(writeLayout(writeDocuments({ ...(buffer ?? sections), [id]: "<p></p>" }, nextDocs), layout))
+              setActive(id)
+            }}
+            onPdfDocument={() => exportPdf("documento")}
+            onPdfAll={() => exportPdf("proposta")}
+          />
+          <div className="flex flex-col gap-2 sm:flex-row">
             {canEdit ? (
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <>
                 <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nota desta versão (opcional)" />
                 <Button className="shrink-0" onClick={() => saveVersion()}>
                   Guardar versão
                 </Button>
-              </div>
+              </>
             ) : null}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => exportPdf("documento")}>
-                Descarregar PDF do documento
+            <Button variant="outline" onClick={() => exportPdf("documento")}>
+              Descarregar PDF do documento
+            </Button>
+            <Button variant="outline" onClick={() => exportPdf("proposta")}>
+              Descarregar PDF
+            </Button>
+            {can("propostas") && !locked ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  patchProposal(remote.id, { status: "submetida" })
+                    .then((body) => {
+                      setRemote(body.proposal)
+                      toast.success("Marcada como submetida.")
+                    })
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
+                }}
+              >
+                Marcar como submetida
               </Button>
-              <Button variant="outline" onClick={() => exportPdf("proposta")}>
-                Descarregar PDF
+            ) : null}
+            {can("propostas") && locked ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  patchProposal(remote.id, { status: "em-revisao" })
+                    .then((body) => setRemote(body.proposal))
+                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
+                }}
+              >
+                Reabrir
               </Button>
-              {can("propostas") && !locked ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    patchProposal(remote.id, { status: "submetida" })
-                      .then((body) => {
-                        setRemote(body.proposal)
-                        toast.success("Marcada como submetida.")
-                      })
-                      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
-                  }}
-                >
-                  Marcar como submetida
-                </Button>
-              ) : null}
-              {can("propostas") && locked ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    patchProposal(remote.id, { status: "em-revisao" })
-                      .then((body) => setRemote(body.proposal))
-                      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
-                  }}
-                >
-                  Reabrir
-                </Button>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-
-        {mode !== "editar" ? (
-          <section className="min-w-0 overflow-auto rounded-xl bg-muted/50 p-4">
-            <ProposalPreview
-              zoom={zoom}
-              header={{
-                companyName: company.name,
-                nipc: company.nipc,
-                title: remote.title,
-                tenderReference: tender?.reference ?? "",
-                tenderTitle: tender?.title ?? "",
-                authority: tender?.entity ?? "",
-              }}
-              sections={previewSections}
-            />
-          </section>
-        ) : null}
+            ) : null}
+          </div>
         </div>
 
         <aside className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
