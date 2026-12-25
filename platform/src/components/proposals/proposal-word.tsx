@@ -33,6 +33,9 @@ const SIZES = [9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36]
 
 export function ProposalWord({
   canEdit,
+  dirty,
+  note,
+  onNote,
   header,
   documents,
   sections,
@@ -53,6 +56,9 @@ export function ProposalWord({
   onPdfAll,
 }: {
   canEdit: boolean
+  dirty: boolean
+  note: string
+  onNote: (note: string) => void
   header: WordHeader
   documents: ProposalDocument[]
   sections: Record<string, string>
@@ -79,6 +85,7 @@ export function ProposalWord({
   const [findText, setFindText] = useState("")
   const [replaceText, setReplaceText] = useState("")
   const [tableOpen, setTableOpen] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
   const [fieldsOpen, setFieldsOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
@@ -256,7 +263,31 @@ export function ProposalWord({
   const sheetMin = layout.orientation === "horizontal" ? "210mm" : "297mm"
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
+    <div className="flex h-full min-h-[70vh] flex-col overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#185abd] px-3 py-2 text-white">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="grid size-6 place-items-center rounded bg-white text-xs font-bold text-[#185abd]">W</span>
+          <span className="truncate text-sm font-semibold">{documents.find((document) => document.id === activeId)?.title ?? "Documento"}.docx</span>
+          <span className="text-xs text-white/80">{dirty ? "Por guardar" : "Guardado"}</span>
+          <div className="relative">
+            <button type="button" className="rounded bg-white/15 px-2 py-0.5 text-xs" onClick={() => setSaveOpen((open) => !open)}>
+              Guardar
+            </button>
+            {saveOpen ? (
+              <div className="absolute z-20 mt-1 w-64 rounded-md border bg-white p-2 text-neutral-900 shadow-md">
+                <Input value={note} onChange={(event) => onNote(event.target.value)} placeholder="Nota desta versão (opcional)" className="h-8" />
+                <Button type="button" size="sm" className="mt-2 w-full" onClick={() => { onSave(); setSaveOpen(false) }}>
+                  Guardar versão
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex rounded-md bg-white/15 p-0.5 text-xs">
+          <button type="button" className={cn("rounded px-2 py-1", scope === "documento" && "bg-white text-[#185abd]")} onClick={() => onScope("documento")}>Documento atual</button>
+          <button type="button" className={cn("rounded px-2 py-1", scope === "proposta" && "bg-white text-[#185abd]")} onClick={() => onScope("proposta")}>Proposta completa</button>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-1 border-b border-[#d8dde6] bg-white px-2 py-1.5">
         <div className="relative">
           <button type="button" className="rounded-full bg-[#1b4f9c] px-3 py-1 text-sm text-white" onClick={(event) => { event.stopPropagation(); setFileOpen((open) => !open) }}>
@@ -368,9 +399,9 @@ export function ProposalWord({
             </Group>
             <Group label="Estilos">
               <StyleCard label="Normal" sample="AaBbCc" onClick={() => command("formatBlock", "p")} active={false} />
-              <StyleCard label="Título 1" sample="AaBbCc" tone="text-[#1b4f9c]" onClick={() => command("formatBlock", "h1")} />
-              <StyleCard label="Título 2" sample="AaBbCc" tone="text-[#1b4f9c]" onClick={() => command("formatBlock", "h2")} />
-              <StyleCard label="Citação" sample="AaBbCc" onClick={() => command("formatBlock", "blockquote")} />
+              <StyleCard label="Sem Espaç." sample="AaBbCc" onClick={() => { command("formatBlock", "p"); applySpan({ lineHeight: "1" }) }} />
+              <StyleCard label="Título 1" sample="AaBbCc" tone="text-[#185abd]" onClick={() => command("formatBlock", "h1")} />
+              <StyleCard label="Título 2" sample="AaBbCc" tone="text-[#185abd]" onClick={() => command("formatBlock", "h2")} />
             </Group>
             <Group label="Edição">
               <div className="flex flex-col">
@@ -409,9 +440,9 @@ export function ProposalWord({
             </div>
             <RibbonButton label="Linha" onClick={() => command("insertHorizontalRule")} disabled={!canEdit} />
             <RibbonButton label="Quebra de página" onClick={() => insertHtml('<div data-page-break="true">Quebra de página</div><p></p>')} disabled={!canEdit} />
-            <RibbonButton label="Data de hoje" onClick={() => insertHtml(new Intl.DateTimeFormat("pt-PT", { dateStyle: "long" }).format(new Date()))} disabled={!canEdit} />
+            <RibbonButton label="Data" onClick={() => insertHtml(new Intl.DateTimeFormat("pt-PT", { dateStyle: "long" }).format(new Date()))} disabled={!canEdit} />
             <div className="relative">
-              <RibbonButton label="Campos do concurso" onClick={() => setFieldsOpen((open) => !open)} disabled={!canEdit} />
+              <RibbonButton label="Dados do concurso" onClick={() => setFieldsOpen((open) => !open)} disabled={!canEdit} />
               {fieldsOpen ? (
                 <Menu
                   items={[
@@ -511,6 +542,8 @@ export function ProposalWord({
       >
         {mode !== "previsualizar" ? (
           <div className="overflow-auto">
+            <div className="flex items-start gap-1">
+            <Rulers layout={layout} orientation={layout.orientation} />
             <article
               ref={sheetRef}
               className={cn("proposal-sheet mx-auto bg-white text-neutral-900 shadow-md", `proposal-theme-${layout.theme}`)}
@@ -567,6 +600,7 @@ export function ProposalWord({
                 ))}
               </div>
             </article>
+            </div>
           </div>
         ) : null}
         {mode !== "editar" ? (
@@ -590,6 +624,7 @@ export function ProposalWord({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d8dde6] bg-[#f3f4f6] px-3 py-1.5 text-xs text-neutral-600">
         <p>Página 1 de {pages} · {words} palavras · Português (Portugal)</p>
         <div className="flex items-center gap-2">
+          {canEdit ? <button type="button" onClick={onSave}>Guardar versão</button> : null}
           <button type="button" onClick={() => onMode("editar")}>Editar</button>
           <button type="button" onClick={() => onMode("previsualizar")}>Pré-visualizar</button>
           <button type="button" onClick={() => onMode("lado")}>Lado a lado</button>
@@ -597,6 +632,33 @@ export function ProposalWord({
           <input type="range" min={0.5} max={1.5} step={0.05} value={zoom} onChange={(event) => onZoom(Number(event.target.value))} />
           <button type="button" onClick={() => onZoom(Math.min(1.5, Number((zoom + 0.1).toFixed(2))))}>+</button>
           <span>{Math.round(zoom * 100)}%</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Rulers({ layout, orientation }: { layout: ProposalLayout; orientation: ProposalLayout["orientation"] }) {
+  const widthCm = orientation === "horizontal" ? 29 : 21
+  const heightCm = orientation === "horizontal" ? 21 : 29
+  const marginCm = layout.margins === "estreita" ? 1.2 : layout.margins === "larga" ? 2.8 : 2
+  return (
+    <div className="hidden shrink-0 md:block">
+      <div className="flex">
+        <div className="grid size-5 place-items-center border bg-[#f3f5f8] text-[10px]">L</div>
+        <div className="relative h-5 w-[210mm] border bg-[#f3f5f8]">
+          <div className="absolute inset-y-0 left-0 bg-[#d9dee7]" style={{ width: `${(marginCm / widthCm) * 100}%` }} />
+          <div className="absolute inset-y-0 right-0 bg-[#d9dee7]" style={{ width: `${(marginCm / widthCm) * 100}%` }} />
+          <div className="relative flex h-full items-end justify-between px-1 text-[9px] text-neutral-500">
+            {Array.from({ length: widthCm }, (_, index) => <span key={index}>{index + 1}</span>)}
+          </div>
+        </div>
+      </div>
+      <div className="relative h-[297mm] w-5 border bg-[#f3f5f8]">
+        <div className="absolute inset-x-0 top-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
+        <div className="absolute inset-x-0 bottom-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
+        <div className="flex h-full flex-col justify-between py-1 text-center text-[9px] text-neutral-500">
+          {Array.from({ length: heightCm }, (_, index) => <span key={index}>{index + 1}</span>)}
         </div>
       </div>
     </div>

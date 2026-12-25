@@ -48,6 +48,11 @@ export function ProposalEditor({ id }: { id: string }) {
   const [layout, setLayout] = useState<ProposalLayout>(readLayout({}))
   const [previewScope, setPreviewScope] = useState<"documento" | "proposta">("proposta")
   const [newTitle, setNewTitle] = useState("")
+  const [dirty, setDirty] = useState(false)
+  const [alvaraOpen, setAlvaraOpen] = useState(false)
+  const [pdfMenu, setPdfMenu] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const newTitleRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const tenderId = remote?.tenderId ?? ""
 
@@ -134,6 +139,7 @@ export function ProposalEditor({ id }: { id: string }) {
       .then((body) => {
         setRemote(body.proposal)
         setNote("")
+        setDirty(false)
         toast.success("Nova versão guardada.")
       })
       .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
@@ -165,27 +171,96 @@ export function ProposalEditor({ id }: { id: string }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-5">
-      <div>
-        <BackLink fallback="/propostas/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-          Voltar às propostas
-        </BackLink>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-3xl tracking-tight">{remote.title}</h1>
-          <StatusPill tone={toneForProposal(remote.status)}>{PROPOSAL_STATUS_LABEL[remote.status]}</StatusPill>
+    <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <BackLink fallback="/propostas/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+            Voltar às propostas
+          </BackLink>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h1 className="font-heading text-2xl tracking-tight">Proposta — {remote.title}</h1>
+            <StatusPill tone={toneForProposal(remote.status)}>{PROPOSAL_STATUS_LABEL[remote.status]}</StatusPill>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {tender ? (
+              <Link href={tenderPath(tender.id)} className="underline-offset-4 hover:underline">
+                {tender.reference} · {tender.concelho || tender.entity}
+              </Link>
+            ) : (
+              "Concurso removido da base"
+            )}
+            {" · "}versão {viewing.versionNumber} de {versions.length}
+            {" · "}
+            {viewing.author || "Conta"}, {formatDateTime(viewing.createdAt)}
+          </p>
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {tender ? (
-            <Link href={tenderPath(tender.id)} className="underline-offset-4 hover:underline">
-              {tender.reference} · {tender.entity}
-            </Link>
-          ) : (
-            "Concurso removido da base"
-          )}
-          {" · "}versão {viewing.versionNumber} de {versions.length}
-          {" · "}
-          {viewing.author || "Conta"}, {formatDateTime(viewing.createdAt)}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {can("propostas") ? (
+            <select
+              aria-label="Estado"
+              className="h-9 rounded-md border bg-card px-2 text-sm"
+              value={remote.status}
+              onChange={(event) => {
+                const status = event.target.value
+                patchProposal(remote.id, { status })
+                  .then((body) => {
+                    setRemote(body.proposal)
+                    toast.success(`Estado atualizado para ${PROPOSAL_STATUS_LABEL[status as ProposalStatus]}.`)
+                  })
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar o estado."))
+              }}
+            >
+              {(["rascunho", "em-revisao", "submetida", "ganha", "perdida"] as ProposalStatus[]).map((status) => (
+                <option key={status} value={status}>{PROPOSAL_STATUS_LABEL[status]}</option>
+              ))}
+            </select>
+          ) : null}
+          <div className="relative">
+            <div className="flex">
+              <Button type="button" variant="outline" className="rounded-r-none" onClick={() => exportPdf("proposta")}>
+                Descarregar PDF
+              </Button>
+              <Button type="button" variant="outline" className="rounded-l-none px-2" aria-label="Mais opções de PDF" onClick={() => setPdfMenu((open) => !open)}>
+                ▾
+              </Button>
+            </div>
+            {pdfMenu ? (
+              <div className="absolute right-0 z-20 mt-1 min-w-56 rounded-md border bg-white py-1 shadow-md">
+                <button type="button" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { exportPdf("documento"); setPdfMenu(false) }}>
+                  Descarregar PDF do documento
+                </button>
+              </div>
+            ) : null}
+          </div>
+          {can("propostas") && !locked ? (
+            <Button
+              type="button"
+              onClick={() => {
+                patchProposal(remote.id, { status: "submetida" })
+                  .then((body) => {
+                    setRemote(body.proposal)
+                    toast.success("Marcada como submetida.")
+                  })
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
+              }}
+            >
+              Marcar como submetida
+            </Button>
+          ) : null}
+          {can("propostas") && locked ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                patchProposal(remote.id, { status: "em-revisao" })
+                  .then((body) => setRemote(body.proposal))
+                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
+              }}
+            >
+              Reabrir
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {!can("propostas") ? (
@@ -198,71 +273,71 @@ export function ProposalEditor({ id }: { id: string }) {
           Esta proposta está {PROPOSAL_STATUS_LABEL[remote.status].toLocaleLowerCase("pt-PT")}. O texto fica só de leitura até voltar a uma fase de trabalho.
         </p>
       ) : null}
-      {can("propostas") ? (
-        <FieldSelect
-          label="Estado"
-          value={remote.status}
-          onChange={(status) => {
-            patchProposal(remote.id, { status })
-              .then((body) => {
-                setRemote(body.proposal)
-                toast.success(`Estado atualizado para ${PROPOSAL_STATUS_LABEL[status as ProposalStatus]}.`)
-              })
-              .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar o estado."))
-          }}
-          options={(["rascunho", "em-revisao", "submetida", "ganha", "perdida"] as ProposalStatus[]).map((status) => ({
-            value: status,
-            label: PROPOSAL_STATUS_LABEL[status],
-          }))}
-        />
+      {cover && !cover.ok ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p>{cover.reason}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => setAlvaraOpen((open) => !open)}>
+              Ver detalhes
+            </Button>
+          </div>
+          {alvaraOpen ? (
+            <div className="mt-2 border-t border-amber-200 pt-2 text-xs">
+              <p>Exigido no anúncio: {tender?.subcategoryId || "categoria por indicar"} · classe {tender?.alvaraClass || "por indicar"}.</p>
+              <p className="mt-1">O alvará da empresa não cobre este requisito. Atualize as habilitações em Definições.</p>
+              <Link href="/definicoes/" className="mt-1 inline-block underline underline-offset-4">Abrir Definições</Link>
+            </div>
+          ) : null}
+        </div>
       ) : null}
-      {cover && !cover.ok ? <p className="rounded-xl bg-warning/12 px-4 py-3 text-sm text-warning">{cover.reason}</p> : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {([
-          ["editar", "Editar"],
-          ["previsualizar", "Pré-visualizar"],
-          ["lado", "Lado a lado"],
-        ] as const).map(([value, label]) => (
-          <Button key={value} type="button" size="sm" variant={mode === value ? "default" : "outline"} onClick={() => setMode(value)}>
-            {label}
-          </Button>
-        ))}
-        <Button type="button" size="sm" variant={previewScope === "documento" ? "default" : "outline"} onClick={() => setPreviewScope("documento")}>
-          Documento atual
-        </Button>
-        <Button type="button" size="sm" variant={previewScope === "proposta" ? "default" : "outline"} onClick={() => setPreviewScope("proposta")}>
-          Proposta completa
-        </Button>
-        <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-          Zoom
-          <input type="range" min={0.5} max={1} step={0.05} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} />
-        </label>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[15rem_minmax(0,1fr)_16rem]">
-        <div className="flex flex-col gap-1">
+      <div className="grid min-h-[calc(100vh-12rem)] gap-3 xl:grid-cols-[220px_minmax(0,1fr)_210px]">
+        <div className="flex flex-col rounded-xl border bg-card p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-medium">Documentos</h2>
+            {canEdit ? (
+              <button type="button" className="rounded-md px-2 text-lg leading-none text-[#185abd]" aria-label="Novo documento" onClick={() => newTitleRef.current?.focus()}>
+                +
+              </button>
+            ) : null}
+          </div>
           {visibleDocuments.map((document) => (
-            <button
-              key={document.id}
-              type="button"
-              onClick={() => {
-                if (canEdit && editorRef.current && buffer) {
-                  setBuffer({ ...buffer, [active]: sanitizeHtml(editorRef.current.innerHTML) })
-                }
-                setActive(document.id)
-              }}
-              className={cn(
-                "rounded-lg px-3 py-2 text-left text-sm",
-                activeDocument?.id === document.id ? "bg-primary text-primary-foreground" : "hover:bg-muted",
-              )}
-            >
-              {document.title}
-            </button>
+            <div key={document.id} className="group">
+              <button
+                type="button"
+                onClick={() => setActive(document.id)}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-full px-3 py-2 text-left text-sm",
+                  activeDocument?.id === document.id ? "bg-[#185abd] text-white" : "hover:bg-muted",
+                )}
+              >
+                <span aria-hidden>▤</span>
+                <span className="min-w-0 truncate">{document.title}</span>
+              </button>
+              {canEdit && document.custom && activeDocument?.id === document.id ? (
+                <div className="flex gap-1 px-2 py-1">
+                  <button type="button" className="text-xs underline" onClick={() => {
+                    const title = window.prompt("Novo título", document.title)?.trim()
+                    if (!title) return
+                    setDocuments((current) => current.map((item) => (item.id === document.id ? { ...item, title } : item)))
+                    setDirty(true)
+                  }}>Mudar o nome</button>
+                  <button type="button" className="text-xs underline" onClick={() => {
+                    const nextDocs = documents.filter((item) => item.id !== document.id)
+                    const nextSections = { ...(buffer ?? sections) }
+                    delete nextSections[document.id]
+                    setDocuments(nextDocs)
+                    setBuffer(writeDocuments(nextSections, nextDocs))
+                    setActive(nextDocs[0]?.id ?? "identificacao")
+                    setDirty(true)
+                  }}>Remover</button>
+                </div>
+              ) : null}
+            </div>
           ))}
           {canEdit ? (
-            <div className="mt-2 flex flex-col gap-2">
-              <Input value={newTitle} onChange={(event) => setNewTitle(event.target.value)} placeholder="Título do novo documento" className="h-9" />
+            <div className="mt-auto flex flex-col gap-2 pt-3">
+              <Input ref={newTitleRef} value={newTitle} onChange={(event) => setNewTitle(event.target.value)} placeholder="Título do novo documento" className="h-9" />
               <Button
                 type="button"
                 variant="outline"
@@ -280,41 +355,11 @@ export function ProposalEditor({ id }: { id: string }) {
                   setBuffer(nextSections)
                   setActive(id)
                   setNewTitle("")
+                  setDirty(true)
                 }}
               >
                 + Novo documento
               </Button>
-              {activeDocument?.custom ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      const title = window.prompt("Novo título", activeDocument.title)?.trim()
-                      if (!title) return
-                      setDocuments((current) => current.map((document) => (document.id === activeDocument.id ? { ...document, title } : document)))
-                    }}
-                  >
-                    Mudar o nome
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      const nextDocs = documents.filter((document) => document.id !== activeDocument.id)
-                      const nextSections = { ...(buffer ?? sections) }
-                      delete nextSections[activeDocument.id]
-                      setDocuments(nextDocs)
-                      setBuffer(writeDocuments(nextSections, nextDocs))
-                      setActive(nextDocs[0]?.id ?? "identificacao")
-                    }}
-                  >
-                    Remover documento
-                  </Button>
-                </>
-              ) : null}
             </div>
           ) : null}
         </div>
@@ -340,10 +385,17 @@ export function ProposalEditor({ id }: { id: string }) {
             mode={mode}
             scope={previewScope}
             onActive={setActive}
-            onSections={(next) => setBuffer(writeLayout(next, layout))}
+            dirty={dirty}
+            note={note}
+            onNote={setNote}
+            onSections={(next) => {
+              setBuffer(writeLayout(next, layout))
+              setDirty(true)
+            }}
             onLayout={(next) => {
               setLayout(next)
               setBuffer((current) => writeLayout(current ?? sections, next))
+              setDirty(true)
             }}
             onZoom={setZoom}
             onMode={setMode}
@@ -361,62 +413,22 @@ export function ProposalEditor({ id }: { id: string }) {
             onPdfDocument={() => exportPdf("documento")}
             onPdfAll={() => exportPdf("proposta")}
           />
-          <div className="flex flex-col gap-2 sm:flex-row">
-            {canEdit ? (
-              <>
-                <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nota desta versão (opcional)" />
-                <Button className="shrink-0" onClick={() => saveVersion()}>
-                  Guardar versão
-                </Button>
-              </>
-            ) : null}
-            <Button variant="outline" onClick={() => exportPdf("documento")}>
-              Descarregar PDF do documento
-            </Button>
-            <Button variant="outline" onClick={() => exportPdf("proposta")}>
-              Descarregar PDF
-            </Button>
-            {can("propostas") && !locked ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  patchProposal(remote.id, { status: "submetida" })
-                    .then((body) => {
-                      setRemote(body.proposal)
-                      toast.success("Marcada como submetida.")
-                    })
-                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
-                }}
-              >
-                Marcar como submetida
-              </Button>
-            ) : null}
-            {can("propostas") && locked ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  patchProposal(remote.id, { status: "em-revisao" })
-                    .then((body) => setRemote(body.proposal))
-                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
-                }}
-              >
-                Reabrir
-              </Button>
-            ) : null}
-          </div>
         </div>
 
-        <aside className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-          <h2 className="font-medium">Histórico</h2>
+        <aside className="flex flex-col rounded-xl border bg-card p-3">
+          <h2 className="text-sm font-medium">Histórico</h2>
           <ol className="mt-3 flex flex-col gap-2">
-            {[...versions].reverse().map((version) => (
+            {[...versions].reverse().slice(0, historyOpen ? versions.length : 4).map((version) => (
               <li key={version.id}>
                 <button
                   type="button"
                   onClick={() => setViewingId(version.id)}
-                  className={cn("w-full rounded-lg border px-3 py-2 text-left", viewing.id === version.id && "border-copper")}
+                  className={cn("w-full rounded-lg border px-3 py-2 text-left", viewing.id === version.id ? "border-[#185abd]" : "border-transparent hover:bg-muted")}
                 >
-                  <span className="block text-sm font-medium">Versão {version.versionNumber}</span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">Versão {version.versionNumber}</span>
+                    {version.id === latest.id ? <span className="rounded-full bg-[#185abd] px-2 py-0.5 text-[10px] text-white">Atual</span> : null}
+                  </span>
                   <span className="block text-xs text-muted-foreground">
                     {version.author || "Conta"} · {formatDateTime(version.createdAt)}
                   </span>
@@ -425,6 +437,12 @@ export function ProposalEditor({ id }: { id: string }) {
               </li>
             ))}
           </ol>
+          {canEdit ? (
+            <div className="mt-3 flex flex-col gap-2">
+              <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nota desta versão (opcional)" className="h-9" />
+              <Button type="button" onClick={() => saveVersion()}>Guardar versão</Button>
+            </div>
+          ) : null}
           {!isLatest && can("propostas") && !locked ? (
             <Button
               className="mt-3 w-full"
@@ -432,6 +450,11 @@ export function ProposalEditor({ id }: { id: string }) {
               onClick={() => saveVersion(viewing.sections, `Restaurada a partir da versão ${viewing.versionNumber}.`)}
             >
               Restaurar como nova versão
+            </Button>
+          ) : null}
+          {versions.length > 4 ? (
+            <Button type="button" variant="ghost" className="mt-2" onClick={() => setHistoryOpen((open) => !open)}>
+              {historyOpen ? "Mostrar menos" : "Ver histórico completo"}
             </Button>
           ) : null}
         </aside>
