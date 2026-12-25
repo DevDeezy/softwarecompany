@@ -1,29 +1,52 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
+import { ProposalPreview } from "@/components/proposals/proposal-preview"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { PROPOSAL_SECTIONS } from "@/lib/draft"
 import { formatDateTime } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
+import {
+  listDocuments,
+  sanitizeHtml,
+  sectionHtml,
+  writeDocuments,
+  type ProposalDocument,
+} from "@/lib/proposal-document"
+import { downloadProposalPdf } from "@/lib/proposal-pdf"
 import { coverageFor } from "@/lib/queries"
-import { ApiError, fetchProposal, fetchRemoteTender, patchProposal } from "@/lib/remote-api"
+import { ApiError, fetchCompany, fetchProposal, fetchRemoteTender, patchProposal } from "@/lib/remote-api"
 import type { ProposalStatus, Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import type { SectionId } from "@/lib/types"
+
+type ViewMode = "editar" | "previsualizar" | "lado"
 
 export function ProposalEditor({ id }: { id: string }) {
   const { can } = useWorkspace()
   const [remote, setRemote] = useState<Awaited<ReturnType<typeof fetchProposal>>["proposal"] | null>(null)
   const [missing, setMissing] = useState(false)
+  const [company, setCompany] = useState({ name: "", nipc: "" })
+  const [viewingId, setViewingId] = useState<string | null>(null)
+  const [note, setNote] = useState("")
+  const [active, setActive] = useState("identificacao")
+  const [buffer, setBuffer] = useState<Record<string, string> | null>(null)
+  const [documents, setDocuments] = useState<ProposalDocument[]>([])
+  const [bufferFor, setBufferFor] = useState<string | null>(null)
+  const [tender, setTender] = useState<Tender | null>(null)
+  const [mode, setMode] = useState<ViewMode>("lado")
+  const [zoom, setZoom] = useState(0.72)
+  const [previewScope, setPreviewScope] = useState<"documento" | "proposta">("proposta")
+  const [newTitle, setNewTitle] = useState("")
+  const editorRef = useRef<HTMLDivElement>(null)
+  const tenderId = remote?.tenderId ?? ""
+
   useEffect(() => {
     const controller = new AbortController()
     fetchProposal(id, controller.signal)
@@ -35,43 +58,21 @@ export function ProposalEditor({ id }: { id: string }) {
       })
     return () => controller.abort()
   }, [id])
-  const proposal = remote
-    ? {
-        id: remote.id,
-        title: remote.title,
-        status: remote.status,
-        tenderId: remote.tenderId,
-        versions: remote.versions.map((version) => ({
-          id: version.id,
-          number: version.versionNumber,
-          createdAt: version.createdAt,
-          author: version.author || "Conta",
-          note: version.note || "",
-          sections: {
-            identificacao: version.sections.identificacao ?? "",
-            preco: version.sections.preco ?? "",
-            memoria: version.sections.memoria ?? "",
-            meios: version.sections.meios ?? "",
-            seguranca: version.sections.seguranca ?? "",
-            declaracoes: version.sections.declaracoes ?? "",
-          },
-        })),
-      }
-    : null
-  const latest = proposal?.versions[proposal.versions.length - 1]
-  const [viewingId, setViewingId] = useState<string | null>(null)
-  const [note, setNote] = useState("")
-  const [active, setActive] = useState<SectionId>("identificacao")
-  const [buffer, setBuffer] = useState<Record<SectionId, string> | null>(null)
-  const [bufferFor, setBufferFor] = useState<string | null>(null)
-  const [tender, setTender] = useState<Tender | null>(null)
-  const tenderId = remote?.tenderId ?? ""
 
   useEffect(() => {
-    if (!tenderId) {
-      setTender(null)
-      return
-    }
+    const controller = new AbortController()
+    fetchCompany()
+      .then((body) => {
+        if (!controller.signal.aborted) setCompany({ name: body.company.name, nipc: body.company.nipc })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCompany({ name: "", nipc: "" })
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!tenderId) return
     const controller = new AbortController()
     fetchRemoteTender(tenderId, controller.signal)
       .then((row) => {
@@ -83,7 +84,18 @@ export function ProposalEditor({ id }: { id: string }) {
     return () => controller.abort()
   }, [tenderId])
 
-  if (!proposal || !latest) {
+  const versions = remote?.versions ?? []
+  const latest = versions[versions.length - 1]
+  if (latest && bufferFor !== latest.id) {
+    const sections = latest.sections ?? {}
+    setBufferFor(latest.id)
+    setBuffer(sections)
+    setDocuments(listDocuments(sections))
+    setViewingId(latest.id)
+    setActive(listDocuments(sections)[0]?.id ?? "identificacao")
+  }
+
+  if (!remote || !latest) {
     return (
       <div className="mx-auto max-w-xl">
         <h1 className="font-heading text-3xl">{missing ? "Proposta não encontrada" : "A carregar…"}</h1>
@@ -97,36 +109,64 @@ export function ProposalEditor({ id }: { id: string }) {
     )
   }
 
-  if (bufferFor !== latest.id) {
-    setBufferFor(latest.id)
-    setBuffer(latest.sections)
-    setViewingId(latest.id)
-  }
-
-  const viewing =
-    proposal.versions.find((version) => version.id === (viewingId ?? latest.id)) ??
-    latest
+  const viewing = versions.find((version) => version.id === (viewingId ?? latest.id)) ?? latest
   const isLatest = viewing.id === latest.id
-  const locked = proposal.status === "submetida" || proposal.status === "ganha" || proposal.status === "perdida"
+  const locked = remote.status === "submetida" || remote.status === "ganha" || remote.status === "perdida"
   const canEdit = can("propostas") && !locked && isLatest
   const sections = isLatest && buffer ? buffer : viewing.sections
+  const visibleDocuments = isLatest ? documents : listDocuments(viewing.sections)
+  const activeDocument = visibleDocuments.find((document) => document.id === active) ?? visibleDocuments[0]
   const cover = tender && tender.subcategoryId ? safeCover(tender) : null
-  const activeSection = PROPOSAL_SECTIONS.find((section) => section.id === active)
+  const proposalId = remote.id
+  const proposalTitle = remote.title
+  const previewSections =
+    previewScope === "documento" && activeDocument
+      ? [{ title: activeDocument.title, html: sectionHtml(sections[activeDocument.id]) }]
+      : visibleDocuments.map((document) => ({ title: document.title, html: sectionHtml(sections[document.id]) }))
+
+  function currentSections() {
+    const html = editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? ""
+    return writeDocuments({ ...(buffer ?? sections), [active]: html }, documents)
+  }
+
+  function saveVersion(nextSections = currentSections(), nextNote = note || "Versão guardada.") {
+    patchProposal(proposalId, { sections: nextSections, note: nextNote })
+      .then((body) => {
+        setRemote(body.proposal)
+        setNote("")
+        toast.success("Nova versão guardada.")
+      })
+      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
+  }
+
+  function exportPdf(scope: "documento" | "proposta") {
+    const source = currentSections()
+    const docs = scope === "documento" && activeDocument
+      ? [{ title: activeDocument.title, html: sectionHtml(source[activeDocument.id]) }]
+      : listDocuments(source).map((document) => ({ title: document.title, html: sectionHtml(source[document.id]) }))
+    downloadProposalPdf(
+      {
+        title: proposalTitle,
+        companyName: company.name,
+        nipc: company.nipc,
+        tenderReference: tender?.reference ?? "",
+        tenderTitle: tender?.title ?? "",
+        authority: tender?.entity ?? "",
+        documents: docs,
+      },
+      `${proposalTitle.replace(/[^\w.-]+/g, "-").slice(0, 80) || "proposta"}.pdf`,
+    )
+  }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-5">
       <div>
-        <BackLink
-          fallback="/propostas/"
-          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
+        <BackLink fallback="/propostas/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
           Voltar às propostas
         </BackLink>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-3xl tracking-tight">{proposal.title}</h1>
-          <StatusPill tone={toneForProposal(proposal.status)}>
-            {PROPOSAL_STATUS_LABEL[proposal.status]}
-          </StatusPill>
+          <h1 className="font-heading text-3xl tracking-tight">{remote.title}</h1>
+          <StatusPill tone={toneForProposal(remote.status)}>{PROPOSAL_STATUS_LABEL[remote.status]}</StatusPill>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
           {tender ? (
@@ -136,29 +176,28 @@ export function ProposalEditor({ id }: { id: string }) {
           ) : (
             "Concurso removido da base"
           )}
-          {" · "}versão {viewing.number} de {proposal.versions.length}
+          {" · "}versão {viewing.versionNumber} de {versions.length}
           {" · "}
-          {viewing.author}, {formatDateTime(viewing.createdAt)}
+          {viewing.author || "Conta"}, {formatDateTime(viewing.createdAt)}
         </p>
       </div>
 
       {!can("propostas") ? (
         <UpgradeNote minPlan="plus">
-          Pode ler o rascunho. Editar, guardar versões e exportar exige o plano
-          Plus e um perfil de gestor ou administrador.
+          Pode ler o rascunho. Editar, guardar versões e exportar exige o plano Plus e um perfil de gestor ou administrador.
         </UpgradeNote>
       ) : null}
       {locked ? (
         <p className="rounded-xl bg-muted px-4 py-3 text-sm">
-          Esta proposta está {PROPOSAL_STATUS_LABEL[proposal.status].toLocaleLowerCase("pt-PT")}. O texto fica só de leitura até voltar a uma fase de trabalho.
+          Esta proposta está {PROPOSAL_STATUS_LABEL[remote.status].toLocaleLowerCase("pt-PT")}. O texto fica só de leitura até voltar a uma fase de trabalho.
         </p>
       ) : null}
       {can("propostas") ? (
         <FieldSelect
           label="Estado"
-          value={proposal.status}
+          value={remote.status}
           onChange={(status) => {
-            patchProposal(proposal.id, { status })
+            patchProposal(remote.id, { status })
               .then((body) => {
                 setRemote(body.proposal)
                 toast.success(`Estado atualizado para ${PROPOSAL_STATUS_LABEL[status as ProposalStatus]}.`)
@@ -171,121 +210,199 @@ export function ProposalEditor({ id }: { id: string }) {
           }))}
         />
       ) : null}
-      {cover && !cover.ok ? (
-        <p className="rounded-xl bg-warning/12 px-4 py-3 text-sm text-warning">
-          {cover.reason}
-        </p>
-      ) : null}
+      {cover && !cover.ok ? <p className="rounded-xl bg-warning/12 px-4 py-3 text-sm text-warning">{cover.reason}</p> : null}
 
-      <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_18rem]">
+      <div className="flex flex-wrap items-center gap-2">
+        {([
+          ["editar", "Editar"],
+          ["previsualizar", "Pré-visualizar"],
+          ["lado", "Lado a lado"],
+        ] as const).map(([value, label]) => (
+          <Button key={value} type="button" size="sm" variant={mode === value ? "default" : "outline"} onClick={() => setMode(value)}>
+            {label}
+          </Button>
+        ))}
+        <Button type="button" size="sm" variant={previewScope === "documento" ? "default" : "outline"} onClick={() => setPreviewScope("documento")}>
+          Documento atual
+        </Button>
+        <Button type="button" size="sm" variant={previewScope === "proposta" ? "default" : "outline"} onClick={() => setPreviewScope("proposta")}>
+          Proposta completa
+        </Button>
+        <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+          Zoom
+          <input type="range" min={0.5} max={1} step={0.05} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} />
+        </label>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[15rem_minmax(0,1fr)_16rem]">
         <div className="flex flex-col gap-1">
-          {PROPOSAL_SECTIONS.map((section) => (
+          {visibleDocuments.map((document) => (
             <button
-              key={section.id}
+              key={document.id}
               type="button"
-              onClick={() => setActive(section.id)}
+              onClick={() => {
+                if (canEdit && editorRef.current && buffer) {
+                  setBuffer({ ...buffer, [active]: sanitizeHtml(editorRef.current.innerHTML) })
+                }
+                setActive(document.id)
+              }}
               className={cn(
                 "rounded-lg px-3 py-2 text-left text-sm",
-                active === section.id ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+                activeDocument?.id === document.id ? "bg-primary text-primary-foreground" : "hover:bg-muted",
               )}
             >
-              {section.title}
+              {document.title}
             </button>
           ))}
-        </div>
-
-        <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-          <h2 className="font-heading text-xl">{activeSection?.title}</h2>
-          <Textarea
-            value={sections[active]}
-            readOnly={!canEdit}
-            onChange={(event) => {
-              const value = event.target.value
-              setBuffer((current) =>
-                current ? { ...current, [active]: value } : current,
-              )
-            }}
-            className="mt-3 min-h-80 font-sans text-sm leading-6"
-          />
           {canEdit ? (
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <Input
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="Nota desta versão (opcional)"
-              />
+            <div className="mt-2 flex flex-col gap-2">
+              <Input value={newTitle} onChange={(event) => setNewTitle(event.target.value)} placeholder="Título do novo documento" className="h-9" />
               <Button
-                className="shrink-0"
+                type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => {
-                  if (!buffer) return
-                  patchProposal(proposal.id, { sections: buffer, note: note || "Versão guardada." })
-                    .then((body) => {
-                      setRemote(body.proposal)
-                      setNote("")
-                      toast.success("Nova versão guardada.")
-                    })
-                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível guardar."))
+                  const title = newTitle.trim()
+                  if (title.length < 2) {
+                    toast.error("Dê um título ao documento.")
+                    return
+                  }
+                  const id = `custom-${crypto.randomUUID()}`
+                  const nextDocs = [...documents, { id, title, custom: true }]
+                  const nextSections = writeDocuments({ ...(buffer ?? sections), [active]: editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? "", [id]: "<p></p>" }, nextDocs)
+                  setDocuments(nextDocs)
+                  setBuffer(nextSections)
+                  setActive(id)
+                  setNewTitle("")
                 }}
               >
-                Guardar versão
+                + Novo documento
               </Button>
+              {activeDocument?.custom ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const title = window.prompt("Novo título", activeDocument.title)?.trim()
+                      if (!title) return
+                      setDocuments((current) => current.map((document) => (document.id === activeDocument.id ? { ...document, title } : document)))
+                    }}
+                  >
+                    Mudar o nome
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const nextDocs = documents.filter((document) => document.id !== activeDocument.id)
+                      const nextSections = { ...(buffer ?? sections) }
+                      delete nextSections[activeDocument.id]
+                      setDocuments(nextDocs)
+                      setBuffer(writeDocuments(nextSections, nextDocs))
+                      setActive(nextDocs[0]?.id ?? "identificacao")
+                    }}
+                  >
+                    Remover documento
+                  </Button>
+                </>
+              ) : null}
             </div>
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() => downloadProposal(proposal.title, sections)}
-            >
-              Descarregar texto
-            </Button>
-            {can("propostas") && !locked ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  patchProposal(proposal.id, { status: "submetida" })
-                    .then((body) => {
-                      setRemote(body.proposal)
-                      toast.success("Marcada como submetida.")
-                    })
-                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
-                }}
-              >
-                Marcar como submetida
-              </Button>
+        </div>
+
+        <div className="grid min-w-0 gap-4">
+        {mode !== "previsualizar" ? (
+          <section className="min-w-0 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+            <h2 className="font-heading text-xl">{activeDocument?.title}</h2>
+            {canEdit ? <FormatToolbar editorRef={editorRef} /> : null}
+            <div
+              key={`${viewing.id}-${activeDocument?.id}`}
+              ref={editorRef}
+              contentEditable={canEdit}
+              suppressContentEditableWarning
+              className="proposal-sheet-body mt-3 min-h-80 rounded-lg bg-background px-3 py-2 text-sm leading-6 outline-none ring-1 ring-foreground/10"
+              dangerouslySetInnerHTML={{ __html: sectionHtml(sections[activeDocument?.id ?? "identificacao"]) }}
+            />
+            {canEdit ? (
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nota desta versão (opcional)" />
+                <Button className="shrink-0" onClick={() => saveVersion()}>
+                  Guardar versão
+                </Button>
+              </div>
             ) : null}
-            {can("propostas") && locked ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  patchProposal(proposal.id, { status: "em-revisao" })
-                    .then((body) => setRemote(body.proposal))
-                    .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
-                }}
-              >
-                Reabrir
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => exportPdf("documento")}>
+                Descarregar PDF do documento
               </Button>
-            ) : null}
-          </div>
-        </section>
+              <Button variant="outline" onClick={() => exportPdf("proposta")}>
+                Descarregar PDF
+              </Button>
+              {can("propostas") && !locked ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    patchProposal(remote.id, { status: "submetida" })
+                      .then((body) => {
+                        setRemote(body.proposal)
+                        toast.success("Marcada como submetida.")
+                      })
+                      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar."))
+                  }}
+                >
+                  Marcar como submetida
+                </Button>
+              ) : null}
+              {can("propostas") && locked ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    patchProposal(remote.id, { status: "em-revisao" })
+                      .then((body) => setRemote(body.proposal))
+                      .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível reabrir."))
+                  }}
+                >
+                  Reabrir
+                </Button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {mode !== "editar" ? (
+          <section className="min-w-0 overflow-auto rounded-xl bg-muted/50 p-4">
+            <ProposalPreview
+              zoom={zoom}
+              header={{
+                companyName: company.name,
+                nipc: company.nipc,
+                title: remote.title,
+                tenderReference: tender?.reference ?? "",
+                tenderTitle: tender?.title ?? "",
+                authority: tender?.entity ?? "",
+              }}
+              sections={previewSections}
+            />
+          </section>
+        ) : null}
+        </div>
 
         <aside className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
           <h2 className="font-medium">Histórico</h2>
           <ol className="mt-3 flex flex-col gap-2">
-            {[...proposal.versions].reverse().map((version) => (
+            {[...versions].reverse().map((version) => (
               <li key={version.id}>
                 <button
                   type="button"
                   onClick={() => setViewingId(version.id)}
-                  className={cn(
-                    "w-full rounded-lg border px-3 py-2 text-left",
-                    viewing.id === version.id && "border-copper",
-                  )}
+                  className={cn("w-full rounded-lg border px-3 py-2 text-left", viewing.id === version.id && "border-copper")}
                 >
-                  <span className="block text-sm font-medium">
-                    Versão {version.number}
-                  </span>
+                  <span className="block text-sm font-medium">Versão {version.versionNumber}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {version.author} · {formatDateTime(version.createdAt)}
+                    {version.author || "Conta"} · {formatDateTime(version.createdAt)}
                   </span>
                   <span className="mt-1 block text-xs leading-5">{version.note}</span>
                 </button>
@@ -296,17 +413,7 @@ export function ProposalEditor({ id }: { id: string }) {
             <Button
               className="mt-3 w-full"
               variant="outline"
-              onClick={() => {
-                patchProposal(proposal.id, {
-                  sections: viewing.sections,
-                  note: `Restaurada a partir da versão ${viewing.number}.`,
-                })
-                  .then((body) => {
-                    setRemote(body.proposal)
-                    toast.success(`Versão ${viewing.number} restaurada como nova versão.`)
-                  })
-                  .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível restaurar."))
-              }}
+              onClick={() => saveVersion(viewing.sections, `Restaurada a partir da versão ${viewing.versionNumber}.`)}
             >
               Restaurar como nova versão
             </Button>
@@ -317,15 +424,35 @@ export function ProposalEditor({ id }: { id: string }) {
   )
 }
 
-function downloadProposal(title: string, sections: Record<SectionId, string>) {
-  const text = PROPOSAL_SECTIONS.map((section) => `${section.title}\n${sections[section.id] ?? ""}`).join("\n\n")
-  const blob = new Blob([text], { type: "text/plain;charset=utf-8" })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = `${title.replace(/[^\w.-]+/g, "-").slice(0, 80) || "proposta"}.txt`
-  link.click()
-  URL.revokeObjectURL(url)
+function FormatToolbar({ editorRef }: { editorRef: React.RefObject<HTMLDivElement | null> }) {
+  function command(name: string, value?: string) {
+    editorRef.current?.focus()
+    document.execCommand(name, false, value)
+  }
+  const buttons: { label: string; run: () => void }[] = [
+    { label: "Título", run: () => command("formatBlock", "h2") },
+    { label: "Subtítulo", run: () => command("formatBlock", "h3") },
+    { label: "Texto", run: () => command("formatBlock", "p") },
+    { label: "Negrito", run: () => command("bold") },
+    { label: "Itálico", run: () => command("italic") },
+    { label: "Sublinhado", run: () => command("underline") },
+    { label: "Lista", run: () => command("insertUnorderedList") },
+    { label: "Numeração", run: () => command("insertOrderedList") },
+    { label: "Esquerda", run: () => command("justifyLeft") },
+    { label: "Centro", run: () => command("justifyCenter") },
+    { label: "Direita", run: () => command("justifyRight") },
+    { label: "Justificado", run: () => command("justifyFull") },
+    { label: "Linha", run: () => command("insertHorizontalRule") },
+  ]
+  return (
+    <div className="mt-3 flex flex-wrap gap-1">
+      {buttons.map((button) => (
+        <Button key={button.label} type="button" size="sm" variant="outline" onClick={button.run}>
+          {button.label}
+        </Button>
+      ))}
+    </div>
+  )
 }
 
 function safeCover(tender: Tender) {

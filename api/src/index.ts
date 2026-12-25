@@ -463,7 +463,9 @@ app.get("/api/v1/proposals/:id", { preHandler: requireUser }, async (request, re
   return { proposal };
 });
 
-const sectionsSchema = z.record(z.string(), z.string());
+const sectionsSchema = z
+  .record(z.string().min(1).max(80), z.string().max(100_000))
+  .refine((sections) => Object.keys(sections).length <= 40, { message: "Demasiados documentos." });
 const createProposalBody = z.object({
   tenderId: z.string().uuid(),
   title: z.string().trim().min(1).max(300).optional(),
@@ -476,7 +478,7 @@ app.post("/api/v1/proposals", { preHandler: requireUser }, async (request, reply
   if (denyProposals(user, reply, true)) return;
   const parsed = createProposalBody.safeParse(request.body);
   if (!parsed.success) {
-    return reply.code(400).send({ error: "invalid", message: "Corpo inválido." });
+    return reply.code(400).send({ error: "invalid", message: parsed.error.issues[0]?.message || "Corpo inválido." });
   }
   const tender = await pool.query(`SELECT id, title FROM tenders WHERE id = $1`, [
     parsed.data.tenderId,

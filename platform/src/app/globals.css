@@ -134,3 +134,24 @@
     @apply font-sans;
   }
 }
+
+.proposal-sheet-body h1,
+.proposal-sheet-body h2,
+.proposal-sheet-body h3 {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  margin: 0.6rem 0 0.3rem;
+}
+.proposal-sheet-body p {
+  margin: 0.35rem 0;
+}
+.proposal-sheet-body ul,
+.proposal-sheet-body ol {
+  margin: 0.35rem 0 0.35rem 1.2rem;
+}
+.proposal-sheet-body ul { list-style: disc; }
+.proposal-sheet-body ol { list-style: decimal; }
+.proposal-sheet-body hr {
+  margin: 0.8rem 0;
+  border-color: #d4d4d4;
+}
