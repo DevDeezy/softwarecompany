@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { PageHeader, StatusPill, UpgradeNote } from "@/components/common"
 import { buttonVariants } from "@/components/ui/button"
-import { formatDateTime } from "@/lib/format"
+import { daysUntil, formatDateShort, formatDateTime, formatEUR } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { proposalPath } from "@/lib/paths"
 import { ApiError, fetchProposals, isRemoteEnabled, patchProposal } from "@/lib/remote-api"
@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { ProposalStatus } from "@/lib/types"
 
-const STAGES: ProposalStatus[] = ["rascunho", "em-revisao", "submetida"]
+const STAGES: ProposalStatus[] = ["rascunho", "em-revisao", "submetida", "ganha", "perdida"]
 
 type ProposalCard = {
   id: string
@@ -22,6 +22,9 @@ type ProposalCard = {
   position: number
   updatedAt: string
   tenderTitle: string | null
+  tenderDeadline: string | null
+  tenderDeadlineTime: string | null
+  tenderEstimatedValue: number | null
 }
 
 type DropTarget = { stage: ProposalStatus; index: number }
@@ -76,6 +79,9 @@ export function ProposalList() {
             position: Number.isInteger(item.position) ? item.position : index,
             updatedAt: item.updatedAt,
             tenderTitle: item.tenderTitle,
+            tenderDeadline: item.tenderDeadline,
+            tenderDeadlineTime: item.tenderDeadlineTime,
+            tenderEstimatedValue: item.tenderEstimatedValue == null ? null : Number(item.tenderEstimatedValue),
           })),
         )
         setError("")
@@ -121,7 +127,7 @@ export function ProposalList() {
       <PageHeader
         eyebrow="Propostas"
         title="Pipeline de propostas"
-        description="Cada proposta desta conta aparece na fase em que está: rascunho, em revisão ou submetida. Arraste um cartão para o colocar acima ou abaixo de outro, nesta fase ou noutra."
+        description="Cada proposta desta conta aparece na fase em que está. Arraste um cartão para o colocar acima ou abaixo de outro, nesta fase ou noutra."
         actions={
           canEdit ? (
             <Link href="/propostas/nova" className={cn(buttonVariants(), "h-10")}>
@@ -142,8 +148,9 @@ export function ProposalList() {
       {loaded && !error && proposals.length === 0 ? (
         <p className="text-sm text-muted-foreground">Ainda não há propostas nesta conta.</p>
       ) : null}
+      {loaded && !error && proposals.length > 0 ? <OutcomeSummary proposals={proposals} /> : null}
       {loaded && !error && proposals.length > 0 ? (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-3">
+        <div className="flex min-w-0 gap-3 overflow-x-auto pb-2">
           {STAGES.map((stage) => {
             const items = stageItems(proposals, stage)
             const visible = stageItems(proposals, stage, draggingId)
@@ -151,7 +158,7 @@ export function ProposalList() {
               <section
                 key={stage}
                 className={cn(
-                  "flex min-h-40 min-w-0 flex-col gap-3 rounded-xl bg-muted/40 p-3",
+                  "flex min-h-40 w-64 shrink-0 flex-col gap-3 rounded-xl bg-muted/40 p-3 xl:w-auto xl:min-w-0 xl:flex-1",
                   dropTarget?.stage === stage && draggingId ? "ring-2 ring-copper" : "",
                 )}
                 onDragOver={(event) => {
@@ -243,6 +250,7 @@ export function ProposalList() {
                             <span className="mt-1 block text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
                               {proposal.tenderTitle || "Concurso"} · {formatDateTime(proposal.updatedAt)}
                             </span>
+                            <DeadlineNote deadline={proposal.tenderDeadline} time={proposal.tenderDeadlineTime} />
                           </Link>
                         </div>
                       )
@@ -256,5 +264,56 @@ export function ProposalList() {
         </div>
       ) : null}
     </div>
+  )
+}
+
+function DeadlineNote({ deadline, time }: { deadline: string | null; time: string | null }) {
+  if (!deadline) return null
+  const days = daysUntil(deadline)
+  const label = days < 0 ? "Prazo terminado" : days === 0 ? "Termina hoje" : days <= 7 ? `Termina em ${days} dia${days === 1 ? "" : "s"}` : null
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">
+        Prazo {formatDateShort(deadline)}
+        {time ? ` · ${time}` : ""}
+      </span>
+      {label ? (
+        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", days < 0 ? "bg-destructive/10 text-destructive" : "bg-warning/15 text-warning")}>
+          {label}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function OutcomeSummary({ proposals }: { proposals: ProposalCard[] }) {
+  const won = proposals.filter((proposal) => proposal.status === "ganha")
+  const lost = proposals.filter((proposal) => proposal.status === "perdida")
+  const closed = won.length + lost.length
+  const valued = won.filter((proposal) => proposal.tenderEstimatedValue != null)
+  const total = valued.reduce((sum, proposal) => sum + (proposal.tenderEstimatedValue ?? 0), 0)
+  if (closed === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        A taxa de sucesso aparece quando houver propostas marcadas como ganhas ou perdidas.
+      </p>
+    )
+  }
+  const rate = Math.round((won.length / closed) * 100)
+  return (
+    <section className="grid gap-3 sm:grid-cols-3">
+      <div className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
+        <p className="text-xs text-muted-foreground">Taxa de sucesso</p>
+        <p className="mt-1 font-medium">{rate}% · {won.length} ganha{won.length === 1 ? "" : "s"} em {closed}</p>
+      </div>
+      <div className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
+        <p className="text-xs text-muted-foreground">Valor base dos concursos ganhos</p>
+        <p className="mt-1 font-medium">{valued.length > 0 ? formatEUR(total) : "Sem valor base guardado"}</p>
+      </div>
+      <div className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
+        <p className="text-xs text-muted-foreground">Propostas fechadas</p>
+        <p className="mt-1 font-medium">{won.length} ganhas · {lost.length} perdidas</p>
+      </div>
+    </section>
   )
 }

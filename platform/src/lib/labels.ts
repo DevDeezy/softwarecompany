@@ -18,6 +18,8 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
   rascunho: "Rascunho",
   "em-revisao": "Em revisão",
   submetida: "Submetida",
+  ganha: "Ganha",
+  perdida: "Perdida",
 }
 
 export const ALERT_KIND_LABEL: Record<AlertKind, string> = {
@@ -40,7 +42,8 @@ export function toneForDoc(tone: DocTone) {
 }
 
 export function toneForProposal(status: ProposalStatus) {
-  if (status === "submetida") return "success" as const
+  if (status === "ganha" || status === "submetida") return "success" as const
+  if (status === "perdida") return "danger" as const
   if (status === "em-revisao") return "copper" as const
   return "neutral" as const
 }

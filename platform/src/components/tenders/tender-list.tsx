@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { toast } from "sonner"
 import { deadlinePhrase, formatDateShort, formatEUR } from "@/lib/format"
 import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
@@ -28,7 +29,7 @@ import {
 } from "@/lib/queries"
 import { parseCpvList, TENDER_QUERY_KEYS, tenderQueryValues } from "@/lib/list-params"
 import { useTenderListUrl, writeManagedQuery } from "@/lib/list-url"
-import { fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
+import { ApiError, fetchRemoteTenders, isRemoteEnabled, saveAlertRule } from "@/lib/remote-api"
 import type { Tender } from "@/lib/types"
 import {
   CATEGORIES,
@@ -325,6 +326,10 @@ export function TenderList() {
             ]}
           />
         </div>
+        <AlertFromFilters
+          active={filtersAreActive(filters, debouncedQ, cpvCodes, location)}
+          payload={alertPayload(filters, debouncedQ, cpvCodes, includeSubcodes, location)}
+        />
         <div className="mt-4 flex items-center justify-end gap-3 border-t pt-3 text-sm text-muted-foreground">
           <div className="flex items-center gap-3">
             <span>
@@ -477,6 +482,128 @@ function ValueField({
         placeholder="Sem limite"
         className="h-8"
       />
+    </div>
+  )
+}
+
+function cpvAlertPrefix(code: string, includeSubcodes: boolean) {
+  const compact = code.trim().replace(/\s+/g, "")
+  const withCheck = compact.match(/^(\d{8})-(\d)$/)
+  let digits = withCheck ? withCheck[1] : compact.replace(/\D/g, "")
+  if (digits.length < 2) return null
+  if (digits.length > 8) digits = digits.slice(0, 8)
+  if (!includeSubcodes) return digits.length >= 2 ? digits : null
+  if (digits.length === 8) {
+    const significant = digits.replace(/0+$/, "")
+    digits = significant.length >= 2 ? significant : digits.slice(0, 2)
+  }
+  return digits
+}
+
+function filtersAreActive(filters: TenderFilters, q: string, cpvCodes: string[], location: string) {
+  return Boolean(
+    q ||
+      cpvCodes.length > 0 ||
+      location ||
+      filters.categoryId !== "todas" ||
+      filters.subcategoryId !== "todas" ||
+      filters.contractType !== "todos" ||
+      filters.procedure !== "todos" ||
+      filters.minValue ||
+      filters.maxValue ||
+      filters.deadlineUntil ||
+      filters.status !== DEFAULT_FILTERS.status,
+  )
+}
+
+function alertPayload(
+  filters: TenderFilters,
+  q: string,
+  cpvCodes: string[],
+  includeSubcodes: boolean,
+  location: string,
+) {
+  const status = filters.status === "encerrados" ? "closed" : filters.status === "todos" ? "all" : "open"
+  return {
+    keywords: q,
+    cpvPrefixes: cpvCodes.map((code) => cpvAlertPrefix(code, includeSubcodes)).filter((code): code is string => Boolean(code)),
+    minValue: filters.minValue ? Number(filters.minValue) : null,
+    maxValue: filters.maxValue ? Number(filters.maxValue) : null,
+    location,
+    contractType: filters.contractType !== "todos" ? filters.contractType : null,
+    procedure: filters.procedure !== "todos" ? filters.procedure : null,
+    tenderStatus: status as "open" | "closed" | "all",
+    deadlineTo: filters.deadlineUntil || null,
+    alvaraCategory:
+      filters.subcategoryId !== "todas" ? filters.subcategoryId : filters.categoryId !== "todas" ? filters.categoryId : null,
+  }
+}
+
+function AlertFromFilters({
+  active,
+  payload,
+}: {
+  active: boolean
+  payload: ReturnType<typeof alertPayload>
+}) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [pending, setPending] = useState(false)
+  if (!active) return null
+  return (
+    <div className="mt-4 border-t pt-3">
+      {!open ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+          Criar alerta com estes filtros
+        </Button>
+      ) : (
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (name.trim().length < 2) {
+              toast.error("Dê um nome ao alerta.")
+              return
+            }
+            setPending(true)
+            saveAlertRule({
+              name: name.trim(),
+              keywords: payload.keywords,
+              cpvPrefixes: payload.cpvPrefixes,
+              minValue: payload.minValue,
+              maxValue: payload.maxValue,
+              notifyWhatsapp: true,
+              active: true,
+              location: payload.location,
+              contractType: payload.contractType,
+              procedure: payload.procedure,
+              tenderStatus: payload.tenderStatus,
+              deadlineTo: payload.deadlineTo,
+              alvaraCategory: payload.alvaraCategory,
+            })
+              .then(() => {
+                toast.success("Alerta criado com estes filtros.")
+                setOpen(false)
+                setName("")
+              })
+              .catch((caught: unknown) => {
+                toast.error(caught instanceof ApiError ? caught.message : "Não foi possível criar o alerta.")
+              })
+              .finally(() => setPending(false))
+          }}
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">Nome do alerta</Label>
+            <Input value={name} onChange={(event) => setName(event.target.value)} className="h-9" placeholder="Ex.: Escolas em Braga" />
+          </div>
+          <Button type="submit" disabled={pending}>
+            Guardar alerta
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Cancelar
+          </Button>
+        </form>
+      )}
     </div>
   )
 }

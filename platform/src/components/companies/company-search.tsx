@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input"
 import { formatDateShort, formatEUR } from "@/lib/format"
 import { writeManagedQuery } from "@/lib/list-url"
 import { companyPath } from "@/lib/paths"
-import { fetchCompanies, isRemoteEnabled, type CompanyHit } from "@/lib/remote-api"
+import { fetchCompanies, fetchFollows, followEntity, isRemoteEnabled, unfollowEntity, type CompanyHit, type FollowedEntity } from "@/lib/remote-api"
+import { toast } from "sonner"
 
 const KEYS = ["q", "role", "page"] as const
 const PAGE_SIZE = 25
@@ -25,6 +26,8 @@ export function CompanySearch() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [follows, setFollows] = useState<FollowedEntity[]>([])
+  const followed = new Set(follows.map((item) => item.nif))
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -81,6 +84,34 @@ export function CompanySearch() {
     return () => controller.abort()
   }, [ready, q, role, page])
 
+  useEffect(() => {
+    if (!ready || !isRemoteEnabled()) return
+    const controller = new AbortController()
+    fetchFollows(controller.signal)
+      .then((body) => {
+        if (!controller.signal.aborted) setFollows(body.data)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFollows([])
+      })
+    return () => controller.abort()
+  }, [ready])
+
+  async function toggleFollow(nif: string) {
+    try {
+      if (followed.has(nif)) {
+        await unfollowEntity(nif)
+        setFollows((current) => current.filter((item) => item.nif !== nif))
+      } else {
+        await followEntity(nif)
+        const body = await fetchFollows()
+        setFollows(body.data)
+      }
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "Não foi possível atualizar os seguidos.")
+    }
+  }
+
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -117,23 +148,51 @@ export function CompanySearch() {
           />
         </div>
       </section>
+      <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <h2 className="font-medium">Seguidos</h2>
+        {follows.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">Ainda não segue nenhuma empresa ou entidade adjudicante.</p>
+        ) : (
+          <ul className="mt-3 flex flex-col gap-2">
+            {follows.map((item) => (
+              <li key={item.nif} className="flex flex-wrap items-center justify-between gap-2">
+                <Link href={companyPath(item.nif)} className="min-w-0 text-sm underline-offset-4 hover:underline">
+                  <span className="font-medium break-words [overflow-wrap:anywhere]">{item.name}</span>
+                  <span className="text-muted-foreground">
+                    {" "}· {item.contractCount} contratos · {formatEUR(item.totalValue)}
+                    {item.latestDate ? ` · último ${formatDateShort(item.latestDate)}` : ""}
+                  </span>
+                </Link>
+                <Button type="button" variant="ghost" size="sm" onClick={() => void toggleFollow(item.nif)}>
+                  Deixar de seguir
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {error ? <EmptyState title="Não foi possível pesquisar" description={error} /> : null}
       {!error && !loading && rows.length === 0 ? (
         <EmptyState title="Nenhuma empresa com esta pesquisa" description="Experimente outro nome, o NIF completo ou o outro papel." />
       ) : null}
       <div className="flex flex-col gap-3">
         {rows.map((company) => (
-          <Link key={company.nif} href={companyPath(company.nif)} className="min-w-0 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="font-medium break-words [overflow-wrap:anywhere]">{company.name}</span>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{company.roleLabel}</span>
-            </span>
-            <span className="mt-1 block text-sm text-muted-foreground">NIF {company.nif}</span>
-            <span className="mt-2 block text-sm">
-              {company.contractCount} contratos · {formatEUR(company.totalValue)}
-              {company.latestDate ? ` · último ${formatDateShort(company.latestDate)}` : ""}
-            </span>
-          </Link>
+          <div key={company.nif} className="flex min-w-0 items-start gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+            <Link href={companyPath(company.nif)} className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium break-words [overflow-wrap:anywhere]">{company.name}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{company.roleLabel}</span>
+              </span>
+              <span className="mt-1 block text-sm text-muted-foreground">NIF {company.nif}</span>
+              <span className="mt-2 block text-sm">
+                {company.contractCount} contratos · {formatEUR(company.totalValue)}
+                {company.latestDate ? ` · último ${formatDateShort(company.latestDate)}` : ""}
+              </span>
+            </Link>
+            <Button type="button" variant="outline" size="sm" onClick={() => void toggleFollow(company.nif)}>
+              {followed.has(company.nif) ? "A seguir" : "Seguir"}
+            </Button>
+          </div>
         ))}
       </div>
       {total > PAGE_SIZE ? (

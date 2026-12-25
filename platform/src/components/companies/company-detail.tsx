@@ -11,14 +11,19 @@ import { formatDateShort, formatEUR } from "@/lib/format"
 import { writeManagedQuery } from "@/lib/list-url"
 import { companyPath, contractPath } from "@/lib/paths"
 import {
+  ApiError,
   fetchCompanies,
   fetchCompany,
   fetchCompanyCompare,
   fetchCompanyProfile,
+  fetchFollows,
+  followEntity,
   isRemoteEnabled,
+  unfollowEntity,
   type CompanyHit,
   type CompanySummary,
 } from "@/lib/remote-api"
+import { toast } from "sonner"
 
 const KEYS = ["nif", "pq", "pp", "cq", "cp", "comparar"] as const
 
@@ -38,6 +43,9 @@ export function CompanyDetail() {
   const [contractPage, setContractPage] = useState(1)
   const [compareNif, setCompareNif] = useState("")
   const [ownNif, setOwnNif] = useState("")
+  const [ownNipc, setOwnNipc] = useState("")
+  const [compareHint, setCompareHint] = useState("")
+  const [following, setFollowing] = useState(false)
   const [ready, setReady] = useState(false)
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof fetchCompanyProfile>> | null>(null)
   const [compare, setCompare] = useState<Awaited<ReturnType<typeof fetchCompanyCompare>> | null>(null)
@@ -115,7 +123,10 @@ export function CompanyDetail() {
     const controller = new AbortController()
     fetchCompany()
       .then((body) => {
-        if (!controller.signal.aborted) setOwnNif((body.company.nipc ?? "").replace(/\D/g, ""))
+        if (!controller.signal.aborted) {
+          setOwnNipc(body.company.nipc ?? "")
+          setOwnNif((body.company.nipc ?? "").replace(/\D/g, ""))
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setOwnNif("")
@@ -131,13 +142,37 @@ export function CompanyDetail() {
     const controller = new AbortController()
     fetchCompanyCompare(nif, compareNif, controller.signal)
       .then((body) => {
-        if (!controller.signal.aborted) setCompare(body)
+        if (!controller.signal.aborted) {
+          setCompare(body)
+          setCompareHint("")
+        }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setCompare(null)
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return
+        setCompare(null)
+        if (compareNif === ownNif) {
+          setCompareHint(
+            caught instanceof ApiError && caught.status === 404
+              ? "O NIPC da sua empresa não aparece nos contratos públicos, por isso ainda não é possível comparar. Confirme o NIPC em Definições."
+              : "Não foi possível comparar as empresas.",
+          )
+        }
       })
     return () => controller.abort()
-  }, [nif, compareNif])
+  }, [nif, compareNif, ownNif])
+
+  useEffect(() => {
+    if (!nif || !isRemoteEnabled()) return
+    const controller = new AbortController()
+    fetchFollows(controller.signal)
+      .then((body) => {
+        if (!controller.signal.aborted) setFollowing(body.data.some((item) => item.nif === nif))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFollowing(false)
+      })
+    return () => controller.abort()
+  }, [nif])
 
   useEffect(() => {
     const q = picker.trim()
@@ -174,6 +209,20 @@ export function CompanyDetail() {
         </BackLink>
         <h1 className="font-heading mt-2 text-3xl tracking-tight break-words [overflow-wrap:anywhere]">{company.name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">NIF {company.nif} · {company.roleLabel}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          onClick={() => {
+            const action = following ? unfollowEntity(nif) : followEntity(nif).then(() => undefined)
+            action
+              .then(() => setFollowing(!following))
+              .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "Não foi possível atualizar o seguimento."))
+          }}
+        >
+          {following ? "A seguir" : "Seguir"}
+        </Button>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -203,13 +252,29 @@ export function CompanyDetail() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={!ownNif || ownNif === nif}
-            onClick={() => setCompareNif(ownNif)}
+            disabled={ownNif === nif && /^\d{9}$/.test(ownNif)}
+            onClick={() => {
+              const digits = ownNipc.replace(/\D/g, "")
+              if (!/^\d{9}$/.test(digits)) {
+                setCompare(null)
+                setCompareHint("Para comparar, indique em Definições o NIPC da sua empresa com 9 dígitos. O valor atual não é um NIF português válido.")
+                return
+              }
+              setCompareHint("")
+              setCompareNif(digits)
+            }}
           >
             Comparar com a minha empresa
           </Button>
         </div>
-        {!ownNif ? <p className="mt-2 text-sm text-muted-foreground">Defina o NIF da empresa em Definições para comparar consigo.</p> : null}
+        {compareHint ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {compareHint}{" "}
+            <Link href="/definicoes/" className="underline underline-offset-4">
+              Abrir Definições
+            </Link>
+          </p>
+        ) : null}
         <Input
           className="mt-3 h-9"
           value={picker}

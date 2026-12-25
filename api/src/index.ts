@@ -35,6 +35,7 @@ import { buildDetail } from "./record-details.js";
 import { cpvPrefixesFromQuery, suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
 import { registerCompanyRoutes } from "./companies.js";
+import { registerFollowRoutes } from "./follows.js";
 
 const app = Fastify({ logger: true });
 
@@ -157,6 +158,7 @@ app.post("/api/v1/auth/logout", async (_request, reply) => {
 registerAlertRoutes(app);
 registerWorkspaceRoutes(app);
 registerCompanyRoutes(app);
+registerFollowRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);
@@ -429,7 +431,11 @@ app.get("/api/v1/proposals", { preHandler: requireUser }, async (request, reply)
   if (denyProposals(user, reply, false)) return;
   const result = await pool.query(
     `SELECT p.id, p.title, p.status, p.position, p.tender_id AS "tenderId", p.updated_at AS "updatedAt",
-            t.title AS "tenderTitle"
+            t.title AS "tenderTitle",
+            t.deadline::text AS "tenderDeadline",
+            t.deadline_time AS "tenderDeadlineTime",
+            t.estimated_value AS "tenderEstimatedValue",
+            t.price_label AS "tenderPriceLabel"
        FROM proposals p
        JOIN tenders t ON t.id = p.tender_id
       WHERE p.company_id = $1
@@ -437,7 +443,9 @@ app.get("/api/v1/proposals", { preHandler: requireUser }, async (request, reply)
                  WHEN 'rascunho' THEN 1
                  WHEN 'em-revisao' THEN 2
                  WHEN 'submetida' THEN 3
-                 ELSE 4
+                 WHEN 'ganha' THEN 4
+                 WHEN 'perdida' THEN 5
+                 ELSE 6
                END,
                p.position ASC,
                p.updated_at DESC`,
@@ -517,7 +525,7 @@ app.post("/api/v1/proposals", { preHandler: requireUser }, async (request, reply
 
 const patchProposalBody = z.object({
   title: z.string().trim().min(1).max(300).optional(),
-  status: z.enum(["rascunho", "em-revisao", "submetida"]).optional(),
+  status: z.enum(["rascunho", "em-revisao", "submetida", "ganha", "perdida"]).optional(),
   position: z.number().int().min(0).max(10000).optional(),
   sections: sectionsSchema.optional(),
   note: z.string().max(500).optional(),

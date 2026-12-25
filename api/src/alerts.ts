@@ -23,6 +23,12 @@ const ruleBody = z.object({
   maxValue: z.number().min(0).max(1_000_000_000_000).nullable().optional(),
   notifyWhatsapp: z.boolean().default(true),
   active: z.boolean().default(true),
+  location: z.string().trim().max(120).optional(),
+  contractType: z.string().trim().max(40).nullable().optional(),
+  procedure: z.string().trim().max(80).nullable().optional(),
+  tenderStatus: z.enum(["open", "closed", "all"]).nullable().optional(),
+  deadlineTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  alvaraCategory: z.string().trim().max(40).nullable().optional(),
 });
 
 const rulePatch = ruleBody.partial();
@@ -36,6 +42,12 @@ type RuleRow = {
   maxValue: string | null;
   notifyWhatsapp: boolean;
   active: boolean;
+  location: string;
+  contractType: string | null;
+  procedure: string | null;
+  tenderStatus: string | null;
+  deadlineTo: string | null;
+  alvaraCategory: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -50,6 +62,12 @@ function ruleJson(row: RuleRow) {
     maxValue: row.maxValue == null ? null : Number(row.maxValue),
     notifyWhatsapp: row.notifyWhatsapp,
     active: row.active,
+    location: row.location ?? "",
+    contractType: row.contractType,
+    procedure: row.procedure,
+    tenderStatus: row.tenderStatus,
+    deadlineTo: row.deadlineTo,
+    alvaraCategory: row.alvaraCategory,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -58,6 +76,9 @@ function ruleJson(row: RuleRow) {
 const ruleSelect = `id, name, keywords, cpv_prefixes AS "cpvPrefixes",
   min_value AS "minValue", max_value AS "maxValue",
   notify_whatsapp AS "notifyWhatsapp", active,
+  location, contract_type AS "contractType", procedure,
+  tender_status AS "tenderStatus", deadline_to::text AS "deadlineTo",
+  alvara_category AS "alvaraCategory",
   created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 export function registerAlertRoutes(app: FastifyInstance) {
@@ -130,8 +151,9 @@ export function registerAlertRoutes(app: FastifyInstance) {
     const user = request.authUser!;
     const inserted = await pool.query<RuleRow>(
       `INSERT INTO alert_rules (
-         company_id, account_id, name, keywords, cpv_prefixes, min_value, max_value, notify_whatsapp, active
-       ) VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), $7, $8, $9)
+         company_id, account_id, name, keywords, cpv_prefixes, min_value, max_value, notify_whatsapp, active,
+         location, contract_type, procedure, tender_status, deadline_to, alvara_category
+       ) VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING ${ruleSelect}`,
       [
         user.companyId,
@@ -143,6 +165,12 @@ export function registerAlertRoutes(app: FastifyInstance) {
         parsed.data.maxValue ?? null,
         parsed.data.notifyWhatsapp,
         parsed.data.active,
+        parsed.data.location ?? "",
+        parsed.data.contractType ?? null,
+        parsed.data.procedure ?? null,
+        parsed.data.tenderStatus ?? null,
+        parsed.data.deadlineTo ?? null,
+        parsed.data.alvaraCategory ?? null,
       ],
     );
     return reply.code(201).send({ rule: ruleJson(inserted.rows[0]) });
@@ -166,10 +194,28 @@ export function registerAlertRoutes(app: FastifyInstance) {
     const updated = await pool.query<RuleRow>(
       `UPDATE alert_rules
           SET name = $3, keywords = $4, cpv_prefixes = $5, min_value = COALESCE($6, 0),
-              max_value = $7, notify_whatsapp = $8, active = $9, updated_at = now()
+              max_value = $7, notify_whatsapp = $8, active = $9, updated_at = now(),
+              location = $10, contract_type = $11, procedure = $12, tender_status = $13,
+              deadline_to = $14, alvara_category = $15
         WHERE id = $1 AND account_id = $2
         RETURNING ${ruleSelect}`,
-      [id, request.authUser!.id, next.name, next.keywords, next.cpvPrefixes, next.minValue, next.maxValue, next.notifyWhatsapp, next.active],
+      [
+        id,
+        request.authUser!.id,
+        next.name,
+        next.keywords,
+        next.cpvPrefixes,
+        next.minValue,
+        next.maxValue,
+        next.notifyWhatsapp,
+        next.active,
+        next.location ?? "",
+        next.contractType ?? null,
+        next.procedure ?? null,
+        next.tenderStatus ?? null,
+        next.deadlineTo ?? null,
+        next.alvaraCategory ?? null,
+      ],
     );
     return { rule: ruleJson(updated.rows[0]) };
   });

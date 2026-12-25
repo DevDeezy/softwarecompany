@@ -233,7 +233,12 @@ export function WhatsAppAlerts() {
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{rule.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {rule.keywords || "sem palavras"} · CPV {rule.cpvPrefixes.join(", ") || "todos"} ·{" "}
+                    {rule.keywords || "sem palavras"} · CPV {rule.cpvPrefixes.join(", ") || "todos"}
+                    {rule.location ? ` · ${rule.location}` : ""}
+                    {rule.contractType ? ` · ${rule.contractType}` : ""}
+                    {rule.procedure ? ` · ${rule.procedure}` : ""}
+                    {rule.deadlineTo ? ` · prazo até ${rule.deadlineTo}` : ""}
+                    {" · "}
                     {rule.notifyWhatsapp ? "WhatsApp" : "sem WhatsApp"}
                   </p>
                 </div>

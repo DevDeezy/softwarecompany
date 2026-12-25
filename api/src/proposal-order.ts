@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 
-export const PROPOSAL_STATUSES = ["rascunho", "em-revisao", "submetida"] as const;
+export const PROPOSAL_STATUSES = ["rascunho", "em-revisao", "submetida", "ganha", "perdida"] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
 export function clampPosition(position: number, length: number) {

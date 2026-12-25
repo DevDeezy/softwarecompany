@@ -149,7 +149,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance) {
         `SELECT
            (SELECT count(*) FROM tenders WHERE deadline IS NULL OR deadline >= CURRENT_DATE)::text AS open,
            (SELECT count(*) FROM tenders WHERE deadline >= CURRENT_DATE AND deadline <= CURRENT_DATE + 14)::text AS soon,
-           (SELECT count(*) FROM proposals WHERE company_id = $1 AND status <> 'submetida')::text AS proposals`,
+           (SELECT count(*) FROM proposals WHERE company_id = $1 AND status IN ('rascunho', 'em-revisao', 'submetida'))::text AS proposals`,
         [user.companyId],
       ),
       pool.query(
@@ -239,7 +239,8 @@ export function registerWorkspaceRoutes(app: FastifyInstance) {
       pool.query<{ alert_key: string }>(`SELECT alert_key FROM alert_reads WHERE user_id = $1`, [user.id]),
     ]);
     const read = new Set(reads.rows.map((row) => row.alert_key));
-    const data = buildAlerts(prefs, rules.rows, tenders.rows, documents.rows).map((alert) => ({
+    const extra = await personalAlerts(user.id);
+    const data = [...buildAlerts(prefs, rules.rows, tenders.rows, documents.rows), ...extra].map((alert) => ({
       ...alert,
       read: read.has(alert.id),
     }));
@@ -702,4 +703,174 @@ function ruleMatches(rule: RuleRow, tender: TenderAlertRow) {
 
 function isUnique(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === "23505";
+}
+
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-PT");
+}
+
+async function personalAlerts(userId: string) {
+  const today = new Date().toISOString();
+  const alerts: { id: string; kind: "correspondencia"; title: string; body: string; href: string; at: string }[] = [];
+  const [rules, follows, tenders, contracts] = await Promise.all([
+    pool.query<{
+      id: string;
+      name: string;
+      keywords: string;
+      cpvPrefixes: string[];
+      minValue: string | null;
+      maxValue: string | null;
+      location: string;
+      contractType: string | null;
+      procedure: string | null;
+      tenderStatus: string | null;
+      deadlineTo: string | null;
+      alvaraCategory: string | null;
+    }>(
+      `SELECT id::text, name, keywords, cpv_prefixes AS "cpvPrefixes", min_value AS "minValue", max_value AS "maxValue",
+              location, contract_type AS "contractType", procedure, tender_status AS "tenderStatus",
+              deadline_to::text AS "deadlineTo", alvara_category AS "alvaraCategory"
+         FROM alert_rules
+        WHERE account_id = $1 AND active`,
+      [userId],
+    ),
+    pool.query<{ nif: string; name: string }>(`SELECT nif, name FROM followed_entities WHERE user_id = $1`, [userId]),
+    pool.query<{
+      id: string;
+      title: string;
+      object: string | null;
+      entity: string | null;
+      authorityNif: string | null;
+      district: string | null;
+      municipality: string | null;
+      cpvCodes: string[];
+      contractTypes: string[];
+      procedure: string | null;
+      estimatedValue: string | null;
+      deadline: string | null;
+      alvaraIds: string[];
+    }>(
+      `SELECT t.id::text, t.title, t.object, t.contracting_authority_name AS entity,
+              t.contracting_authority_nif AS "authorityNif", t.district, t.municipality,
+              t.cpv_codes AS "cpvCodes", t.contract_types AS "contractTypes", t.procedure_type AS procedure,
+              t.estimated_value AS "estimatedValue", t.deadline::text AS deadline,
+              COALESCE(array_agg(ar.subcategory_id) FILTER (WHERE ar.subcategory_id IS NOT NULL), '{}') AS "alvaraIds"
+         FROM tenders t
+         LEFT JOIN tender_alvara_requirements ar ON ar.tender_id = t.id
+        WHERE t.deadline IS NULL OR t.deadline >= CURRENT_DATE - 1
+        GROUP BY t.id
+        ORDER BY t.publication_date DESC NULLS LAST
+        LIMIT 400`,
+    ),
+    pool.query<{ id: string; object: string | null; authorityNif: string | null; winnerNifs: string[] }>(
+      `SELECT id::text, object, authority_nif AS "authorityNif", winner_nifs AS "winnerNifs"
+         FROM contracts
+        WHERE publication_date >= CURRENT_DATE - 30 OR created_at >= now() - interval '30 days'
+        ORDER BY publication_date DESC NULLS LAST
+        LIMIT 300`,
+    ),
+  ]);
+
+  for (const rule of rules.rows) {
+    for (const tender of tenders.rows) {
+      if (!accountRuleMatches(rule, tender)) continue;
+      alerts.push({
+        id: `rule:${rule.id}:${tender.id}`,
+        kind: "correspondencia",
+        title: tender.title,
+        body: `${rule.name}. ${tender.entity ?? "Entidade por indicar"}.`,
+        href: `/concursos/ver/?id=${encodeURIComponent(tender.id)}`,
+        at: today,
+      });
+      if (alerts.filter((item) => item.id.startsWith("rule:")).length >= 20) break;
+    }
+  }
+
+  for (const follow of follows.rows) {
+    for (const tender of tenders.rows) {
+      if ((tender.authorityNif ?? "").replace(/\D/g, "") !== follow.nif) continue;
+      alerts.push({
+        id: `follow-tender:${follow.nif}:${tender.id}`,
+        kind: "correspondencia",
+        title: tender.title,
+        body: `${follow.name} publicou um concurso.`,
+        href: `/concursos/ver/?id=${encodeURIComponent(tender.id)}`,
+        at: today,
+      });
+    }
+    for (const contract of contracts.rows) {
+      const involved =
+        (contract.authorityNif ?? "").replace(/\D/g, "") === follow.nif ||
+        (contract.winnerNifs ?? []).some((nif) => nif.replace(/\D/g, "") === follow.nif);
+      if (!involved) continue;
+      alerts.push({
+        id: `follow-contract:${follow.nif}:${contract.id}`,
+        kind: "correspondencia",
+        title: contract.object || "Contrato",
+        body: `${follow.name} aparece neste contrato.`,
+        href: `/contratos/ver/?id=${encodeURIComponent(contract.id)}`,
+        at: today,
+      });
+    }
+  }
+  return alerts.slice(0, 40);
+}
+
+function accountRuleMatches(
+  rule: {
+    keywords: string;
+    cpvPrefixes: string[];
+    minValue: string | null;
+    maxValue: string | null;
+    location: string;
+    contractType: string | null;
+    procedure: string | null;
+    tenderStatus: string | null;
+    deadlineTo: string | null;
+    alvaraCategory: string | null;
+  },
+  tender: {
+    title: string;
+    object: string | null;
+    entity: string | null;
+    district: string | null;
+    municipality: string | null;
+    cpvCodes: string[];
+    contractTypes: string[];
+    procedure: string | null;
+    estimatedValue: string | null;
+    deadline: string | null;
+    alvaraIds: string[];
+  },
+) {
+  const keywords = rule.keywords.split(/[,;\n]/).map((item) => item.trim().toLocaleLowerCase("pt-PT")).filter(Boolean);
+  if (keywords.length > 0) {
+    const haystack = `${tender.title} ${tender.object ?? ""}`.toLocaleLowerCase("pt-PT");
+    if (!keywords.some((keyword) => haystack.includes(keyword))) return false;
+  }
+  const prefixes = (rule.cpvPrefixes ?? []).map((item) => item.replace(/\D/g, "")).filter((item) => item.length >= 2);
+  if (prefixes.length > 0) {
+    const codes = (tender.cpvCodes ?? []).map((code) => code.replace(/\D/g, ""));
+    if (!codes.some((code) => prefixes.some((prefix) => code.startsWith(prefix)))) return false;
+  }
+  const price = tender.estimatedValue == null ? null : Number(tender.estimatedValue);
+  const minValue = rule.minValue == null ? null : Number(rule.minValue);
+  const maxValue = rule.maxValue == null ? null : Number(rule.maxValue);
+  if (minValue != null && minValue > 0 && (price == null || price < minValue)) return false;
+  if (maxValue != null && (price == null || price > maxValue)) return false;
+  if (rule.location.trim()) {
+    const haystack = fold([tender.entity, tender.district, tender.municipality, tender.title, tender.object].filter(Boolean).join(" "));
+    if (!haystack.includes(fold(rule.location))) return false;
+  }
+  if (rule.contractType && !(tender.contractTypes ?? []).includes(rule.contractType)) return false;
+  if (rule.procedure && tender.procedure !== rule.procedure) return false;
+  if (rule.deadlineTo && (!tender.deadline || tender.deadline > rule.deadlineTo)) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  if (rule.tenderStatus === "open" && tender.deadline && tender.deadline < today) return false;
+  if (rule.tenderStatus === "closed" && (!tender.deadline || tender.deadline >= today)) return false;
+  if (rule.alvaraCategory) {
+    const ids = tender.alvaraIds ?? [];
+    if (!ids.some((id) => id === rule.alvaraCategory || id.startsWith(`${rule.alvaraCategory}.`))) return false;
+  }
+  return true;
 }

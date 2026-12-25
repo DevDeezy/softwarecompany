@@ -5,6 +5,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
 import { BackLink } from "@/components/shell/back-link"
+import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -14,7 +15,7 @@ import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
 import { coverageFor } from "@/lib/queries"
 import { ApiError, fetchProposal, fetchRemoteTender, patchProposal } from "@/lib/remote-api"
-import type { Tender } from "@/lib/types"
+import type { ProposalStatus, Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import type { SectionId } from "@/lib/types"
@@ -106,7 +107,8 @@ export function ProposalEditor({ id }: { id: string }) {
     proposal.versions.find((version) => version.id === (viewingId ?? latest.id)) ??
     latest
   const isLatest = viewing.id === latest.id
-  const canEdit = can("propostas") && proposal.status !== "submetida" && isLatest
+  const locked = proposal.status === "submetida" || proposal.status === "ganha" || proposal.status === "perdida"
+  const canEdit = can("propostas") && !locked && isLatest
   const sections = isLatest && buffer ? buffer : viewing.sections
   const cover = tender && tender.subcategoryId ? safeCover(tender) : null
   const activeSection = PROPOSAL_SECTIONS.find((section) => section.id === active)
@@ -146,11 +148,28 @@ export function ProposalEditor({ id }: { id: string }) {
           Plus e um perfil de gestor ou administrador.
         </UpgradeNote>
       ) : null}
-      {proposal.status === "submetida" ? (
+      {locked ? (
         <p className="rounded-xl bg-muted px-4 py-3 text-sm">
-          Proposta marcada como submetida. O texto fica só de leitura até ser
-          reaberta.
+          Esta proposta está {PROPOSAL_STATUS_LABEL[proposal.status].toLocaleLowerCase("pt-PT")}. O texto fica só de leitura até voltar a uma fase de trabalho.
         </p>
+      ) : null}
+      {can("propostas") ? (
+        <FieldSelect
+          label="Estado"
+          value={proposal.status}
+          onChange={(status) => {
+            patchProposal(proposal.id, { status })
+              .then((body) => {
+                setRemote(body.proposal)
+                toast.success(`Estado atualizado para ${PROPOSAL_STATUS_LABEL[status as ProposalStatus]}.`)
+              })
+              .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível atualizar o estado."))
+          }}
+          options={(["rascunho", "em-revisao", "submetida", "ganha", "perdida"] as ProposalStatus[]).map((status) => ({
+            value: status,
+            label: PROPOSAL_STATUS_LABEL[status],
+          }))}
+        />
       ) : null}
       {cover && !cover.ok ? (
         <p className="rounded-xl bg-warning/12 px-4 py-3 text-sm text-warning">
@@ -219,7 +238,7 @@ export function ProposalEditor({ id }: { id: string }) {
             >
               Descarregar texto
             </Button>
-            {can("propostas") && proposal.status !== "submetida" ? (
+            {can("propostas") && !locked ? (
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -234,7 +253,7 @@ export function ProposalEditor({ id }: { id: string }) {
                 Marcar como submetida
               </Button>
             ) : null}
-            {can("propostas") && proposal.status === "submetida" ? (
+            {can("propostas") && locked ? (
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -273,7 +292,7 @@ export function ProposalEditor({ id }: { id: string }) {
               </li>
             ))}
           </ol>
-          {!isLatest && can("propostas") && proposal.status !== "submetida" ? (
+          {!isLatest && can("propostas") && !locked ? (
             <Button
               className="mt-3 w-full"
               variant="outline"

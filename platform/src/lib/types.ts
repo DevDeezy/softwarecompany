@@ -19,7 +19,7 @@ export type TenderStatus = "aberto" | "a-encerrar" | "encerrado"
 
 export type DocTone = "valido" | "a-expirar" | "expirado" | "em-falta" | "pedido"
 
-export type ProposalStatus = "rascunho" | "em-revisao" | "submetida"
+export type ProposalStatus = "rascunho" | "em-revisao" | "submetida" | "ganha" | "perdida"
 
 export type AlertKind = "correspondencia" | "prazo" | "documento"
 

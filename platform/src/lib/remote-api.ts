@@ -138,6 +138,12 @@ export type WhatsAppRule = {
   maxValue: number | null
   notifyWhatsapp: boolean
   active: boolean
+  location?: string
+  contractType?: string | null
+  procedure?: string | null
+  tenderStatus?: string | null
+  deadlineTo?: string | null
+  alvaraCategory?: string | null
 }
 
 export async function fetchAlertPreferences() {
@@ -640,14 +646,14 @@ export async function fetchDashboard() {
 }
 
 export async function fetchProposals(signal?: AbortSignal) {
-  return request<{ data: { id: string; title: string; status: string; position: number; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals", { signal })
+  return request<{ data: { id: string; title: string; status: string; position: number; tenderId: string; updatedAt: string; tenderTitle: string | null; tenderDeadline: string | null; tenderDeadlineTime: string | null; tenderEstimatedValue: string | number | null; tenderPriceLabel: string | null }[] }>("/api/v1/proposals", { signal })
 }
 
 export async function fetchProposal(id: string, signal?: AbortSignal) {
   return request<{ proposal: {
     id: string
     title: string
-    status: "rascunho" | "em-revisao" | "submetida"
+    status: "rascunho" | "em-revisao" | "submetida" | "ganha" | "perdida"
     tenderId: string
     updatedAt: string
     versions: { id: string; versionNumber: number; note: string | null; sections: Record<string, string>; createdAt: string; author: string | null }[]
@@ -712,6 +718,32 @@ export async function fetchCompanyCompare(nifA: string, nifB: string, signal?: A
     sharedCpvs: { code: string; label: string }[]
     direct: { contracted: boolean; contractCount: number; totalValue: number; latestDate: string | null }
   }>(`/api/v1/companies/compare?${params}`, { signal })
+}
+
+export type FollowedEntity = {
+  nif: string
+  name: string
+  createdAt: string
+  contractCount: number
+  totalValue: number
+  latestDate: string | null
+  winnerContracts: number
+  buyerContracts: number
+}
+
+export async function fetchFollows(signal?: AbortSignal) {
+  return request<{ data: FollowedEntity[] }>("/api/v1/follows", { signal })
+}
+
+export async function followEntity(nif: string) {
+  return request<{ follow: { nif: string; name: string } }>("/api/v1/follows", {
+    method: "POST",
+    body: JSON.stringify({ nif }),
+  })
+}
+
+export async function unfollowEntity(nif: string) {
+  await request<void>(`/api/v1/follows/${encodeURIComponent(nif)}`, { method: "DELETE" })
 }
 
 export async function patchProposal(id: string, body: { title?: string; status?: string; position?: number; sections?: Record<string, string>; note?: string }) {
