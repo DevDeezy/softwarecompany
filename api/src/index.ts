@@ -13,6 +13,7 @@ import {
   signSession,
 } from "./auth.js";
 import { findUserForLogin, listUsers, pool, touchLogin, type AuthUser } from "./db.js";
+import { placeProposal, reindexStage } from "./proposal-order.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
 import {
   GENERIC_FORGOT_MESSAGE,
@@ -385,7 +386,7 @@ app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, repl
 
 async function loadProposal(id: string, companyId: string) {
   const proposal = await pool.query(
-    `SELECT p.id, p.title, p.status, p.tender_id AS "tenderId", p.updated_at AS "updatedAt",
+    `SELECT p.id, p.title, p.status, p.position, p.tender_id AS "tenderId", p.updated_at AS "updatedAt",
             u.name AS author
        FROM proposals p
        LEFT JOIN users u ON u.id = p.author_id
@@ -427,12 +428,19 @@ app.get("/api/v1/proposals", { preHandler: requireUser }, async (request, reply)
   const user = request.authUser!;
   if (denyProposals(user, reply, false)) return;
   const result = await pool.query(
-    `SELECT p.id, p.title, p.status, p.tender_id AS "tenderId", p.updated_at AS "updatedAt",
+    `SELECT p.id, p.title, p.status, p.position, p.tender_id AS "tenderId", p.updated_at AS "updatedAt",
             t.title AS "tenderTitle"
        FROM proposals p
        JOIN tenders t ON t.id = p.tender_id
       WHERE p.company_id = $1
-      ORDER BY p.updated_at DESC`,
+      ORDER BY CASE p.status
+                 WHEN 'rascunho' THEN 1
+                 WHEN 'em-revisao' THEN 2
+                 WHEN 'submetida' THEN 3
+                 ELSE 4
+               END,
+               p.position ASC,
+               p.updated_at DESC`,
     [user.companyId],
   );
   return { data: result.rows };
@@ -471,9 +479,13 @@ app.post("/api/v1/proposals", { preHandler: requireUser }, async (request, reply
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query(
+      `UPDATE proposals SET position = position + 1 WHERE company_id = $1 AND status = 'rascunho'`,
+      [user.companyId],
+    );
     const created = await client.query<{ id: string }>(
-      `INSERT INTO proposals (company_id, tender_id, author_id, title, status)
-       VALUES ($1, $2, $3, $4, 'rascunho')
+      `INSERT INTO proposals (company_id, tender_id, author_id, title, status, position)
+       VALUES ($1, $2, $3, $4, 'rascunho', 0)
        RETURNING id`,
       [
         user.companyId,
@@ -506,6 +518,7 @@ app.post("/api/v1/proposals", { preHandler: requireUser }, async (request, reply
 const patchProposalBody = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   status: z.enum(["rascunho", "em-revisao", "submetida"]).optional(),
+  position: z.number().int().min(0).max(10000).optional(),
   sections: sectionsSchema.optional(),
   note: z.string().max(500).optional(),
 });
@@ -526,14 +539,22 @@ app.patch("/api/v1/proposals/:id", { preHandler: requireUser }, async (request, 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    if (parsed.data.title || parsed.data.status) {
-      await client.query(
-        `UPDATE proposals
-            SET title = COALESCE($2, title),
-                status = COALESCE($3, status)
-          WHERE id = $1`,
-        [id, parsed.data.title ?? null, parsed.data.status ?? null],
-      );
+    if (parsed.data.title) {
+      await client.query(`UPDATE proposals SET title = $2 WHERE id = $1 AND company_id = $3`, [
+        id,
+        parsed.data.title,
+        user.companyId,
+      ]);
+    }
+    if (parsed.data.status !== undefined || parsed.data.position !== undefined) {
+      const placed = await placeProposal(client, user.companyId, id, {
+        status: parsed.data.status,
+        position: parsed.data.position,
+      });
+      if (!placed) {
+        await client.query("ROLLBACK");
+        return reply.code(400).send({ error: "invalid", message: "Não foi possível guardar a ordem da proposta." });
+      }
     }
     if (parsed.data.sections) {
       await client.query(
@@ -557,11 +578,26 @@ app.delete("/api/v1/proposals/:id", { preHandler: requireUser }, async (request,
   const user = request.authUser!;
   if (denyProposals(user, reply, true)) return;
   const { id } = request.params as { id: string };
-  const result = await pool.query(`DELETE FROM proposals WHERE id = $1 AND company_id = $2`, [
-    id,
-    user.companyId,
-  ]);
-  if (result.rowCount === 0) return reply.code(404).send({ error: "not_found" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query<{ status: string }>(
+      `SELECT status FROM proposals WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+      [id, user.companyId],
+    );
+    if (!existing.rows[0]) {
+      await client.query("ROLLBACK");
+      return reply.code(404).send({ error: "not_found" });
+    }
+    await client.query(`DELETE FROM proposals WHERE id = $1 AND company_id = $2`, [id, user.companyId]);
+    await reindexStage(client, user.companyId, existing.rows[0].status);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
   return reply.code(204).send();
 });
 

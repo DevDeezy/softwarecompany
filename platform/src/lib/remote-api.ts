@@ -640,7 +640,7 @@ export async function fetchDashboard() {
 }
 
 export async function fetchProposals(signal?: AbortSignal) {
-  return request<{ data: { id: string; title: string; status: string; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals", { signal })
+  return request<{ data: { id: string; title: string; status: string; position: number; tenderId: string; updatedAt: string; tenderTitle: string | null }[] }>("/api/v1/proposals", { signal })
 }
 
 export async function fetchProposal(id: string, signal?: AbortSignal) {
@@ -714,7 +714,7 @@ export async function fetchCompanyCompare(nifA: string, nifB: string, signal?: A
   }>(`/api/v1/companies/compare?${params}`, { signal })
 }
 
-export async function patchProposal(id: string, body: { title?: string; status?: string; sections?: Record<string, string>; note?: string }) {
+export async function patchProposal(id: string, body: { title?: string; status?: string; position?: number; sections?: Record<string, string>; note?: string }) {
   return request<{ proposal: NonNullable<Awaited<ReturnType<typeof fetchProposal>>["proposal"]> }>(`/api/v1/proposals/${id}`, {
     method: "PATCH",
     body: JSON.stringify(body),

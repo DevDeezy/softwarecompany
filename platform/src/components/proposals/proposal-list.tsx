@@ -19,8 +19,34 @@ type ProposalCard = {
   id: string
   title: string
   status: ProposalStatus
+  position: number
   updatedAt: string
   tenderTitle: string | null
+}
+
+type DropTarget = { stage: ProposalStatus; index: number }
+
+function stageItems(proposals: ProposalCard[], stage: ProposalStatus, excludeId?: string | null) {
+  return proposals
+    .filter((proposal) => proposal.status === stage && proposal.id !== excludeId)
+    .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title, "pt"))
+}
+
+function reorderProposals(proposals: ProposalCard[], id: string, stage: ProposalStatus, index: number) {
+  const card = proposals.find((proposal) => proposal.id === id)
+  if (!card) return proposals
+  const rest = proposals.filter((proposal) => proposal.id !== id)
+  const destination = stageItems(rest, stage)
+  const target = Math.max(0, Math.min(index, destination.length))
+  destination.splice(target, 0, { ...card, status: stage })
+  return STAGES.flatMap((current) => {
+    const items = current === stage ? destination : stageItems(rest, current)
+    return items.map((proposal, position) => ({ ...proposal, position }))
+  })
+}
+
+function DropLine() {
+  return <div aria-hidden className="h-1 rounded-full bg-copper" />
 }
 
 export function ProposalList() {
@@ -32,8 +58,9 @@ export function ProposalList() {
   const [error, setError] = useState(remote ? "" : "Defina NEXT_PUBLIC_API_URL para ler as propostas desta conta.")
   const [moveError, setMoveError] = useState("")
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  const [overStage, setOverStage] = useState<ProposalStatus | null>(null)
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const dragged = useRef(false)
+  const dropTargetRef = useRef<DropTarget | null>(null)
 
   useEffect(() => {
     if (!remote) return
@@ -42,10 +69,11 @@ export function ProposalList() {
       .then((body) => {
         if (controller.signal.aborted) return
         setProposals(
-          body.data.map((item) => ({
+          body.data.map((item, index) => ({
             id: item.id,
             title: item.title,
             status: STAGES.includes(item.status as ProposalStatus) ? (item.status as ProposalStatus) : "rascunho",
+            position: Number.isInteger(item.position) ? item.position : index,
             updatedAt: item.updatedAt,
             tenderTitle: item.tenderTitle,
           })),
@@ -62,17 +90,27 @@ export function ProposalList() {
     return () => controller.abort()
   }, [remote])
 
-  async function moveProposal(id: string, status: ProposalStatus) {
+  function markDropTarget(next: DropTarget | null) {
+    dropTargetRef.current = next
+    setDropTarget(next)
+  }
+
+  async function moveProposal(id: string, stage: ProposalStatus, index: number) {
     const current = proposals.find((proposal) => proposal.id === id)
-    if (!current || current.status === status || !canEdit) return
+    if (!current || !canEdit) return
+    const column = stageItems(proposals, current.status)
+    const currentIndex = column.findIndex((proposal) => proposal.id === id)
+    if (current.status === stage && currentIndex === index) return
     const previous = proposals
+    const next = reorderProposals(proposals, id, stage, index)
+    const placed = stageItems(next, stage).findIndex((proposal) => proposal.id === id)
     setMoveError("")
-    setProposals((items) => items.map((proposal) => (proposal.id === id ? { ...proposal, status } : proposal)))
+    setProposals(next)
     try {
-      await patchProposal(id, { status })
+      await patchProposal(id, { status: stage, position: placed })
     } catch (caught: unknown) {
       setProposals(previous)
-      const message = caught instanceof ApiError ? caught.message : "Não foi possível mudar a fase da proposta."
+      const message = caught instanceof ApiError ? caught.message : "Não foi possível guardar a ordem das propostas."
       setMoveError(message)
       toast.error(message)
     }
@@ -83,7 +121,7 @@ export function ProposalList() {
       <PageHeader
         eyebrow="Propostas"
         title="Pipeline de propostas"
-        description="Cada proposta desta conta aparece na fase em que está: rascunho, em revisão ou submetida. Arraste um cartão para outra coluna para mudar a fase."
+        description="Cada proposta desta conta aparece na fase em que está: rascunho, em revisão ou submetida. Arraste um cartão para o colocar acima ou abaixo de outro, nesta fase ou noutra."
         actions={
           canEdit ? (
             <Link href="/propostas/nova" className={cn(buttonVariants(), "h-10")}>
@@ -107,29 +145,34 @@ export function ProposalList() {
       {loaded && !error && proposals.length > 0 ? (
         <div className="grid min-w-0 gap-4 lg:grid-cols-3">
           {STAGES.map((stage) => {
-            const items = proposals.filter((proposal) => proposal.status === stage)
+            const items = stageItems(proposals, stage)
+            const visible = stageItems(proposals, stage, draggingId)
             return (
               <section
                 key={stage}
                 className={cn(
                   "flex min-h-40 min-w-0 flex-col gap-3 rounded-xl bg-muted/40 p-3",
-                  overStage === stage && draggingId ? "ring-2 ring-copper" : "",
+                  dropTarget?.stage === stage && draggingId ? "ring-2 ring-copper" : "",
                 )}
                 onDragOver={(event) => {
                   if (!canEdit || !draggingId) return
                   event.preventDefault()
-                  setOverStage(stage)
+                  const overCard = (event.target as HTMLElement).closest("[data-proposal-id]")
+                  if (!overCard) markDropTarget({ stage, index: visible.length })
                 }}
                 onDragLeave={(event) => {
                   if (event.currentTarget.contains(event.relatedTarget as Node)) return
-                  setOverStage((current) => (current === stage ? null : current))
+                  if (dropTargetRef.current?.stage === stage) markDropTarget(null)
                 }}
                 onDrop={(event) => {
                   event.preventDefault()
                   const id = event.dataTransfer.getData("text/plain") || draggingId
-                  setOverStage(null)
+                  const target = dropTargetRef.current
+                  markDropTarget(null)
                   setDraggingId(null)
-                  if (id) void moveProposal(id, stage)
+                  if (!id) return
+                  const index = target?.stage === stage ? target.index : visible.length
+                  void moveProposal(id, stage, index)
                 }}
               >
                 <div className="flex items-center justify-between gap-2 px-1">
@@ -139,49 +182,73 @@ export function ProposalList() {
                   </span>
                 </div>
                 {items.length === 0 ? (
-                  <p className="px-1 text-sm text-muted-foreground">Nenhuma proposta nesta fase.</p>
+                  <>
+                    {dropTarget?.stage === stage && draggingId ? <DropLine /> : null}
+                    <p className="px-1 text-sm text-muted-foreground">Nenhuma proposta nesta fase.</p>
+                  </>
                 ) : (
-                  items.map((proposal) => (
-                    <Link
-                      key={proposal.id}
-                      href={proposalPath(proposal.id)}
-                      draggable={canEdit}
-                      onPointerDown={() => {
-                        dragged.current = false
-                      }}
-                      onDragStart={(event) => {
-                        dragged.current = true
-                        setDraggingId(proposal.id)
-                        event.dataTransfer.setData("text/plain", proposal.id)
-                        event.dataTransfer.effectAllowed = "move"
-                      }}
-                      onDragEnd={() => {
-                        setDraggingId(null)
-                        setOverStage(null)
-                        window.setTimeout(() => {
-                          dragged.current = false
-                        }, 0)
-                      }}
-                      onClick={(event) => {
-                        if (dragged.current) event.preventDefault()
-                      }}
-                      className={cn(
-                        "min-w-0 rounded-xl bg-card p-3 ring-1 ring-foreground/10 transition-colors hover:bg-muted/40",
-                        canEdit ? "cursor-grab active:cursor-grabbing" : "",
-                        draggingId === proposal.id ? "opacity-50" : "",
-                      )}
-                    >
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium break-words [overflow-wrap:anywhere]">{proposal.title}</span>
-                        <StatusPill tone={toneForProposal(proposal.status)}>
-                          {PROPOSAL_STATUS_LABEL[proposal.status]}
-                        </StatusPill>
-                      </span>
-                      <span className="mt-1 block text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
-                        {proposal.tenderTitle || "Concurso"} · {formatDateTime(proposal.updatedAt)}
-                      </span>
-                    </Link>
-                  ))
+                  <>
+                    {items.map((proposal) => {
+                      const visibleIndex = visible.findIndex((item) => item.id === proposal.id)
+                      const showBefore =
+                        dropTarget?.stage === stage && draggingId && visibleIndex === dropTarget.index
+                      return (
+                        <div key={proposal.id} className="flex min-w-0 flex-col gap-2">
+                          {showBefore ? <DropLine /> : null}
+                          <Link
+                            href={proposalPath(proposal.id)}
+                            data-proposal-id={proposal.id}
+                            draggable={canEdit}
+                            onPointerDown={() => {
+                              dragged.current = false
+                            }}
+                            onDragStart={(event) => {
+                              dragged.current = true
+                              setDraggingId(proposal.id)
+                              event.dataTransfer.setData("text/plain", proposal.id)
+                              event.dataTransfer.effectAllowed = "move"
+                            }}
+                            onDragOver={(event) => {
+                              if (!canEdit || !draggingId || proposal.id === draggingId) return
+                              event.preventDefault()
+                              event.stopPropagation()
+                              const rect = event.currentTarget.getBoundingClientRect()
+                              const before = event.clientY < rect.top + rect.height / 2
+                              const hoverIndex = visible.findIndex((item) => item.id === proposal.id)
+                              if (hoverIndex < 0) return
+                              markDropTarget({ stage, index: before ? hoverIndex : hoverIndex + 1 })
+                            }}
+                            onDragEnd={() => {
+                              setDraggingId(null)
+                              markDropTarget(null)
+                              window.setTimeout(() => {
+                                dragged.current = false
+                              }, 0)
+                            }}
+                            onClick={(event) => {
+                              if (dragged.current) event.preventDefault()
+                            }}
+                            className={cn(
+                              "min-w-0 rounded-xl bg-card p-3 ring-1 ring-foreground/10 transition-colors hover:bg-muted/40",
+                              canEdit ? "cursor-grab active:cursor-grabbing" : "",
+                              draggingId === proposal.id ? "opacity-50" : "",
+                            )}
+                          >
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium break-words [overflow-wrap:anywhere]">{proposal.title}</span>
+                              <StatusPill tone={toneForProposal(proposal.status)}>
+                                {PROPOSAL_STATUS_LABEL[proposal.status]}
+                              </StatusPill>
+                            </span>
+                            <span className="mt-1 block text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
+                              {proposal.tenderTitle || "Concurso"} · {formatDateTime(proposal.updatedAt)}
+                            </span>
+                          </Link>
+                        </div>
+                      )
+                    })}
+                    {dropTarget?.stage === stage && draggingId && dropTarget.index >= visible.length ? <DropLine /> : null}
+                  </>
                 )}
               </section>
             )
