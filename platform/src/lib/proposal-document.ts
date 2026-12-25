@@ -31,6 +31,13 @@ export const DEFAULT_LAYOUT: ProposalLayout = {
   headerFooter: true,
 }
 
+export function formatProposalTitle(title: string) {
+  const clean = title.trim()
+  if (!clean) return "Proposta"
+  if (/^proposta\s*[-—–]\s*/i.test(clean)) return clean
+  return `Proposta — ${clean}`
+}
+
 type DocumentMeta = {
   order: string[]
   titles: Record<string, string>

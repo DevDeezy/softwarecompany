@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/format"
 import { PROPOSAL_STATUS_LABEL, toneForProposal } from "@/lib/labels"
 import { tenderPath } from "@/lib/paths"
 import {
+  formatProposalTitle,
   listDocuments,
   readLayout,
   sanitizeHtml,
@@ -128,7 +129,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const activeDocument = visibleDocuments.find((document) => document.id === active) ?? visibleDocuments[0]
   const cover = tender && tender.subcategoryId ? safeCover(tender) : null
   const proposalId = remote.id
-  const proposalTitle = remote.title
+  const proposalTitle = formatProposalTitle(remote.title)
   function currentSections() {
     const html = editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? ""
     return writeLayout(writeDocuments({ ...(buffer ?? sections), [active]: html }, documents), layout)
@@ -178,7 +179,7 @@ export function ProposalEditor({ id }: { id: string }) {
             Voltar às propostas
           </BackLink>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl tracking-tight">Proposta — {remote.title}</h1>
+            <h1 className="font-heading text-2xl tracking-tight">{proposalTitle}</h1>
             <StatusPill tone={toneForProposal(remote.status)}>{PROPOSAL_STATUS_LABEL[remote.status]}</StatusPill>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -292,7 +293,7 @@ export function ProposalEditor({ id }: { id: string }) {
       ) : null}
 
       <div className="grid min-h-[calc(100vh-12rem)] gap-3 xl:grid-cols-[220px_minmax(0,1fr)_210px]">
-        <div className="flex flex-col rounded-xl border bg-card p-3">
+        <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-medium">Documentos</h2>
             {canEdit ? (
@@ -415,7 +416,7 @@ export function ProposalEditor({ id }: { id: string }) {
           />
         </div>
 
-        <aside className="flex flex-col rounded-xl border bg-card p-3">
+        <aside className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
           <h2 className="text-sm font-medium">Histórico</h2>
           <ol className="mt-3 flex flex-col gap-2">
             {[...versions].reverse().slice(0, historyOpen ? versions.length : 4).map((version) => (

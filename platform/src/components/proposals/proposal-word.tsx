@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   DEFAULT_LAYOUT,
+  formatProposalTitle,
   sanitizeHtml,
   sectionHtml,
   wordCount,
@@ -259,11 +260,12 @@ export function ProposalWord({
   }
 
   const marginClass = layout.margins === "estreita" ? "px-[12mm]" : layout.margins === "larga" ? "px-[28mm]" : "px-[20mm]"
-  const sheetWidth = layout.orientation === "horizontal" ? "297mm" : "210mm"
+  const sheetMax = layout.orientation === "horizontal" ? "max-w-[1123px]" : "max-w-[794px]"
   const sheetMin = layout.orientation === "horizontal" ? "210mm" : "297mm"
+  const sheetClass = cn("proposal-sheet w-full min-w-0 bg-white text-neutral-900 shadow-md", sheetMax, `proposal-theme-${layout.theme}`)
 
   return (
-    <div className="flex h-full min-h-[70vh] flex-col overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
+    <div className="flex h-full min-h-[70vh] min-w-0 flex-col overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#185abd] px-3 py-2 text-white">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-6 place-items-center rounded bg-white text-xs font-bold text-[#185abd]">W</span>
@@ -526,7 +528,7 @@ export function ProposalWord({
         </div>
       ) : null}
       <div
-        className={cn("grid gap-4 bg-[#e8ebf0] p-4", mode === "lado" ? "xl:grid-cols-2" : "", dropActive && "ring-2 ring-[#1b4f9c]")}
+        className={cn("grid min-h-0 min-w-0 flex-1 gap-4 bg-[#e8ebf0]", dropActive && "ring-2 ring-[#1b4f9c]")}
         onDragOver={(event) => {
           if (!canEdit) return
           event.preventDefault()
@@ -541,13 +543,12 @@ export function ProposalWord({
         }}
       >
         {mode !== "previsualizar" ? (
-          <div className="overflow-auto">
-            <div className="flex items-start gap-1">
-            <Rulers layout={layout} orientation={layout.orientation} />
+          <WordFrame layout={layout}>
             <article
               ref={sheetRef}
-              className={cn("proposal-sheet mx-auto bg-white text-neutral-900 shadow-md", `proposal-theme-${layout.theme}`)}
-              style={{ width: sheetWidth, minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}
+              data-proposal-sheet="edit"
+              className={sheetClass}
+              style={{ minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}
               onMouseUp={applyPainter}
               onClick={(event) => selectImage(event.target)}
               onPointerDown={(event) => {
@@ -600,12 +601,11 @@ export function ProposalWord({
                 ))}
               </div>
             </article>
-            </div>
-          </div>
+          </WordFrame>
         ) : null}
         {mode !== "editar" ? (
-          <div className="overflow-auto">
-            <article className={cn("proposal-sheet mx-auto bg-white text-neutral-900 shadow-md", `proposal-theme-${layout.theme}`)} style={{ width: sheetWidth, minHeight: sheetMin }}>
+          <WordFrame layout={layout}>
+            <article data-proposal-sheet="preview" className={sheetClass} style={{ minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}>
               {layout.headerFooter ? <Letterhead header={header} marginClass={marginClass} /> : null}
               <div className={cn("proposal-sheet-body py-4", marginClass)}>
                 {visible.map((document) => (
@@ -617,7 +617,7 @@ export function ProposalWord({
               </div>
               {layout.headerFooter ? <p className="pb-6 text-center text-xs text-neutral-500">Página 1 de {pages}</p> : null}
             </article>
-          </div>
+          </WordFrame>
         ) : null}
       </div>
 
@@ -638,27 +638,30 @@ export function ProposalWord({
   )
 }
 
-function Rulers({ layout, orientation }: { layout: ProposalLayout; orientation: ProposalLayout["orientation"] }) {
-  const widthCm = orientation === "horizontal" ? 29 : 21
-  const heightCm = orientation === "horizontal" ? 21 : 29
+function WordFrame({ layout, children }: { layout: ProposalLayout; children: ReactNode }) {
+  const widthCm = layout.orientation === "horizontal" ? 29 : 21
+  const heightCm = layout.orientation === "horizontal" ? 21 : 29
   const marginCm = layout.margins === "estreita" ? 1.2 : layout.margins === "larga" ? 2.8 : 2
   return (
-    <div className="hidden shrink-0 md:block">
-      <div className="flex">
-        <div className="grid size-5 place-items-center border bg-[#f3f5f8] text-[10px]">L</div>
-        <div className="relative h-5 w-[210mm] border bg-[#f3f5f8]">
+    <div className="h-full min-h-0 min-w-0 overflow-hidden">
+      <div className="grid h-full min-h-[70vh] min-w-0 grid-cols-[0px_minmax(0,1fr)] grid-rows-[0px_minmax(0,1fr)] md:grid-cols-[20px_minmax(0,1fr)] md:grid-rows-[20px_minmax(0,1fr)]">
+        <div className="col-start-1 row-start-1 hidden place-items-center overflow-hidden border border-[#d8dde6] bg-[#f3f5f8] text-[10px] md:grid">L</div>
+        <div className="relative col-start-2 row-start-1 hidden min-w-0 overflow-hidden border border-[#d8dde6] bg-[#f3f5f8] md:block" data-proposal-ruler="horizontal">
           <div className="absolute inset-y-0 left-0 bg-[#d9dee7]" style={{ width: `${(marginCm / widthCm) * 100}%` }} />
           <div className="absolute inset-y-0 right-0 bg-[#d9dee7]" style={{ width: `${(marginCm / widthCm) * 100}%` }} />
           <div className="relative flex h-full items-end justify-between px-1 text-[9px] text-neutral-500">
             {Array.from({ length: widthCm }, (_, index) => <span key={index}>{index + 1}</span>)}
           </div>
         </div>
-      </div>
-      <div className="relative h-[297mm] w-5 border bg-[#f3f5f8]">
-        <div className="absolute inset-x-0 top-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
-        <div className="absolute inset-x-0 bottom-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
-        <div className="flex h-full flex-col justify-between py-1 text-center text-[9px] text-neutral-500">
-          {Array.from({ length: heightCm }, (_, index) => <span key={index}>{index + 1}</span>)}
+        <div className="relative col-start-1 row-start-2 hidden min-h-0 overflow-hidden border border-[#d8dde6] bg-[#f3f5f8] md:block" data-proposal-ruler="vertical">
+          <div className="absolute inset-x-0 top-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
+          <div className="absolute inset-x-0 bottom-0 bg-[#d9dee7]" style={{ height: `${(marginCm / heightCm) * 100}%` }} />
+          <div className="flex h-full flex-col justify-between py-1 text-center text-[9px] text-neutral-500">
+            {Array.from({ length: heightCm }, (_, index) => <span key={index}>{index + 1}</span>)}
+          </div>
+        </div>
+        <div className="col-start-2 row-start-2 min-h-0 min-w-0 overflow-auto bg-[#eef0f4] p-6" data-proposal-canvas="">
+          <div className="flex min-w-0 justify-center">{children}</div>
         </div>
       </div>
     </div>
@@ -670,7 +673,7 @@ function Letterhead({ header, marginClass }: { header: WordHeader; marginClass: 
     <header className={cn("border-b border-neutral-300 pt-6 pb-3", marginClass)}>
       <p className="text-sm font-semibold">{header.companyName || "Empresa"}</p>
       <p className="text-xs text-neutral-600">{header.nipc ? `NIPC ${header.nipc}` : "NIPC por indicar"}</p>
-      <h2 className="mt-3 font-serif text-xl">Proposta — {header.title}</h2>
+      <h2 className="mt-3 font-serif text-xl">{formatProposalTitle(header.title)}</h2>
       <p className="text-xs text-neutral-600">{[header.tenderReference, header.municipality].filter(Boolean).join(" · ")}</p>
       {header.tenderTitle ? <p className="text-xs text-neutral-600">{header.tenderTitle}</p> : null}
     </header>

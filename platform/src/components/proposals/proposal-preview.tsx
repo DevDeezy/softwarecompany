@@ -1,7 +1,7 @@
 "use client"
 
 import { useLayoutEffect, useRef, useState } from "react"
-import { htmlToBlocks, type DocBlock } from "@/lib/proposal-document"
+import { formatProposalTitle, htmlToBlocks, type DocBlock } from "@/lib/proposal-document"
 
 export type PreviewHeader = {
   companyName: string
@@ -82,7 +82,7 @@ export function ProposalPreview({
           <header className="border-b border-neutral-300 px-[18mm] pt-[14mm] pb-3">
             <p className="font-serif text-sm font-semibold">{header.companyName || "Empresa"}</p>
             <p className="text-xs text-neutral-600">{header.nipc ? `NIPC ${header.nipc}` : "NIPC por indicar"}</p>
-            <h2 className="mt-3 font-serif text-xl leading-tight">{header.title}</h2>
+            <h2 className="mt-3 font-serif text-xl leading-tight">{formatProposalTitle(header.title)}</h2>
             <p className="mt-1 text-xs text-neutral-600">
               {[header.tenderReference, header.authority].filter(Boolean).join(" · ")}
             </p>

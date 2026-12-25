@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf"
-import { DEFAULT_LAYOUT, sectionHtml, type ProposalLayout } from "@/lib/proposal-document"
+import { DEFAULT_LAYOUT, formatProposalTitle, sectionHtml, type ProposalLayout } from "@/lib/proposal-document"
 
 export type ProposalPdfInput = {
   title: string
@@ -73,7 +73,7 @@ export async function downloadProposalPdf(input: ProposalPdfInput, filename: str
   doc.setTextColor(...headingColor)
   doc.setFont("times", "bold")
   doc.setFontSize(16)
-  const titleLines = doc.splitTextToSize(input.title, contentWidth) as string[]
+  const titleLines = doc.splitTextToSize(formatProposalTitle(input.title), contentWidth) as string[]
   doc.text(titleLines, margin, cursor.y)
   cursor.y += titleLines.length * 7 + 2
   doc.setTextColor(40, 40, 40)
