@@ -140,10 +140,11 @@ export function ProposalEditor({ id }: { id: string }) {
   const locked = remote.status === "submetida" || remote.status === "ganha" || remote.status === "perdida"
   const canEdit = can("propostas") && isLatest
   const rawSections = isLatest && buffer ? buffer : viewing.sections
+  const publicReference = tender ? getPublicTenderReference(tender) : ""
   const sections = tender && tenderId
     ? Object.fromEntries(Object.entries(rawSections).map(([key, value]) => [
         key,
-        key === "__documents" ? value : replaceInternalTenderId(value, tenderId, getPublicTenderReference(tender)),
+        key === "__documents" ? value : replaceInternalTenderId(value, tenderId, publicReference),
       ]))
     : rawSections
   const visibleDocuments = isLatest ? documents : listDocuments(viewing.sections)
@@ -153,7 +154,14 @@ export function ProposalEditor({ id }: { id: string }) {
   const proposalTitle = formatProposalTitle(remote.title)
   function currentSections() {
     const html = editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? ""
-    return writeLayout(writeDocuments({ ...(buffer ?? sections), [active]: html }, documents), layout)
+    const source = { ...(buffer ?? sections), [active]: html }
+    const cleaned = tender && tenderId
+      ? Object.fromEntries(Object.entries(source).map(([key, value]) => [
+          key,
+          key === "__documents" ? value : replaceInternalTenderId(value, tenderId, getPublicTenderReference(tender)),
+        ]))
+      : source
+    return writeLayout(writeDocuments(cleaned, documents), layout)
   }
 
   function saveVersion(nextSections = currentSections(), nextNote = note || "Versão guardada.") {
@@ -372,7 +380,9 @@ export function ProposalEditor({ id }: { id: string }) {
               </button>
             ) : null}
           </div>
-          {visibleDocuments.map((document) => (
+          {visibleDocuments.length === 0 ? (
+            <p className="px-1 py-3 text-sm text-muted-foreground">Não há documentos. Adicione um documento para começar a proposta.</p>
+          ) : visibleDocuments.map((document) => (
             <div key={document.id} className="group">
               <button
                 type="button"
@@ -385,21 +395,24 @@ export function ProposalEditor({ id }: { id: string }) {
                 <span aria-hidden>▤</span>
                 <span className="min-w-0 truncate">{document.title}</span>
               </button>
-              {canEdit && document.custom && activeDocument?.id === document.id ? (
+              {canEdit && activeDocument?.id === document.id ? (
                 <div className="flex gap-1 px-2 py-1">
                   <button type="button" className="text-xs underline" onClick={() => {
                     const title = window.prompt("Novo título", document.title)?.trim()
                     if (!title) return
-                    setDocuments((current) => current.map((item) => (item.id === document.id ? { ...item, title } : item)))
+                    const nextDocs = documents.map((item) => (item.id === document.id ? { ...item, title } : item))
+                    setDocuments(nextDocs)
+                    setBuffer(writeLayout(writeDocuments({ ...(buffer ?? sections) }, nextDocs), layout))
                     setDirty(true)
                   }}>Mudar o nome</button>
                   <button type="button" className="text-xs underline" onClick={() => {
+                    const index = documents.findIndex((item) => item.id === document.id)
                     const nextDocs = documents.filter((item) => item.id !== document.id)
                     const nextSections = { ...(buffer ?? sections) }
                     delete nextSections[document.id]
                     setDocuments(nextDocs)
-                    setBuffer(writeDocuments(nextSections, nextDocs))
-                    setActive(nextDocs[0]?.id ?? "identificacao")
+                    setBuffer(writeLayout(writeDocuments(nextSections, nextDocs), layout))
+                    setActive(nextDocs[index]?.id ?? nextDocs[index - 1]?.id ?? nextDocs[0]?.id ?? "")
                     setDirty(true)
                   }}>Remover</button>
                 </div>
@@ -463,7 +476,7 @@ export function ProposalEditor({ id }: { id: string }) {
             note={note}
             onNote={setNote}
             onSections={(next) => {
-              setBuffer(writeLayout(next, layout))
+              setBuffer(writeLayout(writeDocuments(next, documents), layout))
               setDirty(true)
             }}
             onLayout={(next) => {

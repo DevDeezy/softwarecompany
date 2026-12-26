@@ -3,8 +3,8 @@
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { Sparkles } from "lucide-react"
-import { companyPath } from "@/lib/paths"
-import { formatEUR } from "@/lib/format"
+import { companyPath, tenderPath } from "@/lib/paths"
+import { formatDateShort, formatEUR } from "@/lib/format"
 import { fetchTenderInsights, type TenderInsights } from "@/lib/remote-api"
 
 export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
@@ -26,9 +26,10 @@ export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
   }, [tenderId])
 
   const winTotal = insights?.winners.reduce((sum, winner) => sum + winner.wins, 0) ?? 0
+  const similar = insights?.similarTenders ?? []
 
   return (
-    <section className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <section className="rounded-2xl border border-[#e2e8f0] bg-white p-4 pb-24 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
         <Sparkles className="size-4 text-[#2563eb]" />
         Inteligência do concurso
@@ -94,6 +95,37 @@ export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
               })}
             </div>
           </div>
+        </div>
+      ) : null}
+      {insights ? (
+        <div className="mt-5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-sm font-medium text-[#0f172a]">Concursos semelhantes</h3>
+            {insights.similarTenderCount > similar.length ? (
+              <span className="text-xs text-[#64748b]">{insights.similarTenderCount} na base</span>
+            ) : null}
+          </div>
+          {similar.length === 0 ? (
+            <p className="mt-2 text-sm text-[#64748b]">Não há concursos semelhantes na base para esta entidade ou CPV.</p>
+          ) : (
+            <ul className="mt-2 flex flex-col gap-2">
+              {similar.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={tenderPath(item.id)}
+                    className="block rounded-xl border border-[#e2e8f0] px-3 py-2 hover:border-[#bfdbfe] hover:bg-[#f8fafc]"
+                  >
+                    <p className="text-sm font-medium text-[#0f172a]">{item.title}</p>
+                    <p className="mt-1 text-xs text-[#64748b]">
+                      {[item.publicReference || item.reference, item.entityName, item.basePrice == null ? null : formatEUR(item.basePrice), item.deadlineAt ? `Prazo ${formatDateShort(item.deadlineAt)}` : item.publishedAt ? formatDateShort(item.publishedAt) : null, item.status]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
     </section>

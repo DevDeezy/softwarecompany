@@ -354,10 +354,15 @@ function MessageBody({ text }: { text: string }) {
 
 async function chatRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  if (init.body) headers.set("content-type", "application/json")
+  const method = (init.method ?? "GET").toUpperCase()
+  let body = init.body
+  if ((method === "POST" || method === "PUT" || method === "PATCH") && (body == null || body === "")) {
+    body = "{}"
+  }
+  if (body) headers.set("content-type", "application/json")
   const token = readToken()
   if (token) headers.set("authorization", `Bearer ${token}`)
-  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, headers })
+  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, body, headers })
   if (!response.ok) {
     let message = `API ${response.status}`
     try {

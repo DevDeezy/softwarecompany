@@ -35,4 +35,12 @@ test("public tender reference never falls back to the internal uuid", () => {
     ),
     "procedimento anúncio n.º 29634/2026.",
   );
+  assert.equal(
+    replaceInternalTenderId(
+      "procedimento 6e430c5a-8cf9-47ab-95e7-9fbf32eaeda6.",
+      "53d7a0fc-054f-4b1f-ad01-0f7b15b3b82d",
+      "anúncio n.º 28168/2026",
+    ),
+    "procedimento anúncio n.º 28168/2026.",
+  );
 });

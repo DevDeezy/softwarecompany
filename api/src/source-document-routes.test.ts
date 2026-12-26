@@ -78,3 +78,42 @@ test("source document download streams a stored pdf and sync lists tender docume
     await pool.query(`DELETE FROM source_documents WHERE id = $1`, [inserted.rows[0].id]);
   }
 });
+
+test("source document sync accepts empty POST bodies with or without JSON content type", async (t) => {
+  const health = await fetch(`${base}/api/v1/health`).catch(() => null);
+  if (!health?.ok) {
+    t.skip("API local indisponível");
+    return;
+  }
+  const token = await login();
+  if (!token) {
+    t.skip("Conta de teste local indisponível");
+    return;
+  }
+  const auth = { authorization: `Bearer ${token}` };
+  const tenders = await fetch(`${base}/api/v1/tenders?limit=1&status=all`, { headers: auth });
+  const tenderPage = await tenders.json() as { data: { id: string }[] };
+  const tenderId = tenderPage.data[0]?.id;
+  assert.ok(tenderId);
+  const contracts = await fetch(`${base}/api/v1/contracts?limit=1`, { headers: auth });
+  const contractPage = await contracts.json() as { data: { id: string }[] };
+  const contractId = contractPage.data[0]?.id;
+  assert.ok(contractId);
+
+  const cases: { path: string; init: RequestInit }[] = [
+    { path: `/api/v1/tenders/${tenderId}/source-documents/sync`, init: { method: "POST", headers: auth } },
+    { path: `/api/v1/tenders/${tenderId}/source-documents/sync`, init: { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}" } },
+    { path: `/api/v1/tenders/${tenderId}/source-documents/sync`, init: { method: "POST", headers: { ...auth, "content-type": "application/json" } } },
+    { path: `/api/v1/contracts/${contractId}/source-documents/sync`, init: { method: "POST", headers: auth } },
+    { path: `/api/v1/contracts/${contractId}/source-documents/sync`, init: { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}" } },
+    { path: `/api/v1/contracts/${contractId}/source-documents/sync`, init: { method: "POST", headers: { ...auth, "content-type": "application/json" } } },
+  ];
+  for (const item of cases) {
+    const response = await fetch(`${base}${item.path}`, item.init);
+    assert.notEqual(response.status, 415, item.path);
+    assert.notEqual(response.status, 400, item.path);
+    assert.equal(response.status, 200, `${item.path} ${response.status}`);
+    const body = await response.json() as { sourceDocuments?: unknown[] };
+    assert.equal(Array.isArray(body.sourceDocuments), true);
+  }
+});

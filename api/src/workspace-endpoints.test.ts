@@ -99,9 +99,12 @@ test("workspace endpoints persist templates, vault attachments, checklist, fit, 
   assert.ok(tenderId);
   const insights = await fetch(`${base}/api/v1/tenders/${tenderId}/insights`, { headers });
   assert.equal(insights.status, 200);
-  const insightBody = await insights.json() as { insights: { matchedContracts: number; winners: unknown[] } };
+  const insightBody = await insights.json() as { insights: { matchedContracts: number; winners: unknown[]; similarTenders: { id: string }[]; similarTenderCount: number } };
   assert.equal(typeof insightBody.insights.matchedContracts, "number");
   assert.equal(Array.isArray(insightBody.insights.winners), true);
+  assert.equal(Array.isArray(insightBody.insights.similarTenders), true);
+  assert.equal(typeof insightBody.insights.similarTenderCount, "number");
+  assert.equal(insightBody.insights.similarTenders.every((item) => item.id !== tenderId), true);
 
   await fetch(`${base}/api/v1/proposals/${proposalId}/attachments/${vault.id}`, { method: "DELETE", headers });
   await fetch(`${base}/api/v1/proposal-templates/${templateBody.template.id}`, { method: "DELETE", headers });

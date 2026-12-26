@@ -14,7 +14,7 @@ import {
   type ProposalLayout,
 } from "@/lib/proposal-document"
 import { fileToProposalImage, imageHtml, isProposalImage } from "@/lib/proposal-image"
-import { pageBox, ProposalPagedSheets, syncEditPageBreaks } from "@/components/proposals/proposal-pages"
+import { coverPageCount, editorHtmlWithoutBreaks, pageBox, pageHeightPx, ProposalPagedSheets, syncEditPageBreaks } from "@/components/proposals/proposal-pages"
 import { cn } from "@/lib/utils"
 
 export type WordHeader = {
@@ -102,13 +102,14 @@ export function ProposalWord({
   const [words, setWords] = useState(0)
 
   const visible = scope === "documento" ? documents.filter((document) => document.id === activeId) : documents
+  const visibleKey = visible.map((document) => document.id).join("|")
   const activeHtml = sectionHtml(sections[activeId])
 
   useEffect(() => {
     for (const document of visible) {
       const editor = editors.current[document.id]
       const html = sectionHtml(sections[document.id])
-      if (editor && window.document.activeElement !== editor && editor.innerHTML !== html) editor.innerHTML = html
+      if (editor && window.document.activeElement !== editor && editorHtmlWithoutBreaks(editor) !== html) editor.innerHTML = html
     }
   }, [sections, visible])
 
@@ -127,18 +128,46 @@ export function ProposalWord({
 
   useEffect(() => {
     if (mode === "previsualizar") return
-    const frame = window.requestAnimationFrame(() => {
-      const sheet = sheetRef.current
-      const body = sheet?.querySelector(".proposal-sheet-body")
-      if (!sheet || !(body instanceof HTMLElement)) return
-      if (body.contains(window.document.activeElement)) return
-      const box = pageBox(layout)
-      const pagePx = sheet.offsetWidth * (box.heightMm / box.widthMm)
-      const count = syncEditPageBreaks(body, Math.max(320, pagePx))
-      setPages(count)
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [sections, visible, layout, scope, mode, activeHtml, zoom])
+    const sheet = sheetRef.current
+    if (!sheet) return
+    let frame = 0
+    let running = false
+    const paginate = () => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        const current = sheetRef.current
+        if (!current || running) return
+        running = true
+        const selection = window.getSelection()
+        const anchor = selection?.anchorNode ?? null
+        const focus = selection?.focusNode ?? null
+        const anchorOffset = selection?.anchorOffset ?? 0
+        const focusOffset = selection?.focusOffset ?? 0
+        const box = pageBox(layout)
+        const height = pageHeightPx(layout)
+        const count = syncEditPageBreaks(current, height, undefined, box.marginMm)
+        const next = Math.max(count, coverPageCount(current, height))
+        setPages((currentPages) => (currentPages === next ? currentPages : next))
+        if (selection && anchor && focus && current.contains(anchor) && anchor.isConnected && focus.isConnected) {
+          try {
+            selection.setBaseAndExtent(anchor, Math.min(anchorOffset, anchor.textContent?.length ?? anchorOffset), focus, Math.min(focusOffset, focus.textContent?.length ?? focusOffset))
+          } catch {
+            // Keep the current caret if the previous nodes were rebuilt.
+          }
+        }
+        running = false
+      })
+    }
+    paginate()
+    const observer = new ResizeObserver(paginate)
+    observer.observe(sheet)
+    sheet.addEventListener("input", paginate)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      observer.disconnect()
+      sheet.removeEventListener("input", paginate)
+    }
+  }, [sections, visibleKey, layout, scope, mode, activeHtml, zoom])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -592,7 +621,16 @@ export function ProposalWord({
       >
         {mode !== "previsualizar" ? (
           <WordFrame layout={layout} canvasRef={canvasRef} onScroll={trackPage}>
-            <div className="relative" style={{ width: layout.orientation === "horizontal" ? "297mm" : "210mm", transform: `scale(${zoom})`, transformOrigin: "top center" }}>
+            <div
+              className="relative"
+              style={{
+                width: layout.orientation === "horizontal" ? "297mm" : "210mm",
+                minHeight: `calc(${Math.max(pages, 1)} * ${layout.orientation === "horizontal" ? "210mm" : "297mm"} + ${Math.max(pages - 1, 0) * 36}px)`,
+                transform: `scale(${zoom})`,
+                transformOrigin: "top center",
+                marginBottom: `${(zoom - 1) * Math.max(pages, 1) * (layout.orientation === "horizontal" ? 210 : 297)}mm`,
+              }}
+            >
               {Array.from({ length: Math.max(pages, 1) }, (_, index) => (
                 <div
                   key={index}
@@ -600,7 +638,9 @@ export function ProposalWord({
                   className="absolute right-0 left-0 bg-white shadow-md"
                   style={{
                     top: `calc(${index} * (${layout.orientation === "horizontal" ? "210mm" : "297mm"} + 36px))`,
-                    height: layout.orientation === "horizontal" ? "210mm" : "297mm",
+                    height: index === Math.max(pages, 1) - 1
+                      ? `max(${layout.orientation === "horizontal" ? "210mm" : "297mm"}, calc(100% - ${index} * (${layout.orientation === "horizontal" ? "210mm" : "297mm"} + 36px)))`
+                      : layout.orientation === "horizontal" ? "210mm" : "297mm",
                   }}
                 />
               ))}
@@ -641,7 +681,9 @@ export function ProposalWord({
             >
               {layout.headerFooter ? <Letterhead header={header} marginClass={marginClass} /> : null}
               <div className={cn("proposal-sheet-body py-4", marginClass)}>
-                {visible.map((document, index) => (
+                {visible.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-neutral-500">Não há documentos nesta proposta. Adicione um documento na lista à esquerda.</p>
+                ) : visible.map((document, index) => (
                   <section key={document.id} className="mb-5">
                     <button type="button" className="mb-2 text-left font-serif text-lg font-semibold" onClick={() => onActive(document.id)}>
                       {documents.findIndex((item) => item.id === document.id) + 1}. {document.title}
@@ -655,14 +697,7 @@ export function ProposalWord({
                       className="min-h-24 outline-none"
                       onFocus={() => onActive(document.id)}
                       onInput={() => commit(document.id)}
-                      onBlur={() => {
-                        commit(document.id)
-                        const body = sheetRef.current?.querySelector(".proposal-sheet-body")
-                        if (sheetRef.current && body instanceof HTMLElement) {
-                          const box = pageBox(layout)
-                          setPages(syncEditPageBreaks(body, Math.max(320, sheetRef.current.offsetWidth * (box.heightMm / box.widthMm))))
-                        }
-                      }}
+                      onBlur={() => commit(document.id)}
                     />
                     {index === visible.length - 1 ? null : <hr />}
                   </section>

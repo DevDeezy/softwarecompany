@@ -68,7 +68,11 @@ export function SourceDocumentsPanel({
         : `/api/v1/contracts/${encodeURIComponent(id)}/source-documents/sync`
       const response = await fetch(`${apiBaseUrl()}${path}`, {
         method: "POST",
-        headers: token ? { authorization: `Bearer ${token}` } : undefined,
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({}),
       })
       const body = await response.json() as { sourceDocuments?: SourceDocument[]; message?: string | null; error?: string }
       if (!response.ok) throw new Error(body.message || "Não foi possível extrair os documentos da fonte.")

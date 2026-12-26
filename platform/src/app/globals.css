@@ -187,10 +187,11 @@
   align-items: flex-end;
   justify-content: center;
   padding-bottom: 4px;
-  background: linear-gradient(#fff 0 12px, #e4e7ee 12px calc(100% - 12px), #fff calc(100% - 12px));
+  background: transparent;
   color: #64748b;
   font-size: 11px;
   user-select: none;
+  pointer-events: none;
 }
 .proposal-theme-portico h1,
 .proposal-theme-portico h2,

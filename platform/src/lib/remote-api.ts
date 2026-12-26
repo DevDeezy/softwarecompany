@@ -65,10 +65,15 @@ type RequestOptions = { tolerate?: boolean }
 
 async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  if (!headers.has("content-type") && init.body) headers.set("content-type", "application/json")
+  const method = (init.method ?? "GET").toUpperCase()
+  let body = init.body
+  if ((method === "POST" || method === "PUT" || method === "PATCH") && (body == null || body === "")) {
+    body = "{}"
+  }
+  if (!headers.has("content-type") && body) headers.set("content-type", "application/json")
   const token = readToken()
   if (token) headers.set("authorization", `Bearer ${token}`)
-  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, headers })
+  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, body, headers })
   if (response.status === 401 && !options.tolerate) {
     clearSession()
     if (typeof window !== "undefined") {
@@ -743,6 +748,19 @@ export async function saveProposalChecklist(proposalId: string, items: { id: str
   })
 }
 
+export type SimilarTender = {
+  id: string
+  title: string
+  entityName: string | null
+  basePrice: number | null
+  cpv: string | null
+  publishedAt: string | null
+  deadlineAt: string | null
+  status: string
+  reference: string
+  publicReference: string
+}
+
 export type TenderInsights = {
   matchedContracts: number
   scope: string | null
@@ -753,6 +771,8 @@ export type TenderInsights = {
   averageAwardedValue: number | null
   averageExecutionDays: number | null
   durationSample: number
+  similarTenders: SimilarTender[]
+  similarTenderCount: number
 }
 
 export async function fetchTenderInsights(id: string) {

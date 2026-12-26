@@ -29,13 +29,18 @@ type EmailSettings = {
 
 async function emailRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  if (init.body) headers.set("content-type", "application/json")
+  const method = (init.method ?? "GET").toUpperCase()
+  let body = init.body
+  if ((method === "POST" || method === "PUT" || method === "PATCH") && (body == null || body === "")) {
+    body = "{}"
+  }
+  if (body) headers.set("content-type", "application/json")
   const token = readToken()
   if (token) headers.set("authorization", `Bearer ${token}`)
-  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, headers })
-  const body = await response.json().catch(() => ({})) as { message?: string } & T
-  if (!response.ok) throw new ApiError(response.status, body.message || `API ${response.status}`)
-  return body
+  const response = await fetch(`${apiBaseUrl()}${path}`, { ...init, body, headers })
+  const payload = await response.json().catch(() => ({})) as { message?: string } & T
+  if (!response.ok) throw new ApiError(response.status, payload.message || `API ${response.status}`)
+  return payload
 }
 
 export function EmailAlerts() {

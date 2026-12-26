@@ -16,6 +16,14 @@ export function pageBox(layout: ProposalLayout) {
   }
 }
 
+export function mmToPx(mm: number) {
+  return (mm / 25.4) * 96
+}
+
+export function pageHeightPx(layout: ProposalLayout) {
+  return mmToPx(pageBox(layout).heightMm)
+}
+
 export function ProposalPagedSheets({
   header,
   sections,
@@ -56,7 +64,7 @@ export function ProposalPagedSheets({
       const probe = host.querySelector("[data-probe]") as HTMLDivElement | null
       if (!probe) break
       probe.innerHTML = blockMarkup(block)
-      const height = Math.max(18, probe.getBoundingClientRect().height)
+      const height = Math.max(18, probe.offsetHeight)
       if (used + height > limit && packed[packed.length - 1].length > 0) {
         packed.push([])
         used = 0
@@ -125,29 +133,84 @@ function blockMarkup(block: DocBlock) {
   return `<${block.type} style="text-align:${block.align}">${block.html}</${block.type}>`
 }
 
-export function syncEditPageBreaks(root: HTMLElement, pageHeightPx: number, gapPx = PAGE_GAP_PX) {
-  root.querySelectorAll("[data-auto-page-break]").forEach((node) => node.remove())
-  const editors = [...root.querySelectorAll<HTMLElement>("[contenteditable]")]
-  const hosts = editors.length > 0 ? editors : [root]
-  let used = 0
-  let page = 1
-  for (const host of hosts) {
-    const blocks = [...host.children].filter((node): node is HTMLElement => node instanceof HTMLElement && !node.dataset.autoPageBreak)
-    for (const block of blocks) {
-      const height = block.offsetHeight
-      if (used > 0 && used + height > pageHeightPx - 36) {
-        page += 1
-        const gap = root.ownerDocument.createElement("div")
-        gap.dataset.autoPageBreak = "true"
-        gap.contentEditable = "false"
-        gap.className = "proposal-auto-page-break"
-        gap.style.height = `${Math.max(gapPx, pageHeightPx - used + gapPx)}px`
-        gap.textContent = `Página ${page}`
-        host.insertBefore(gap, block)
-        used = 0
+function flowBlocks(root: HTMLElement) {
+  const blocks: HTMLElement[] = []
+  const visit = (node: HTMLElement) => {
+    if (node.dataset.autoPageBreak === "true") return
+    if (node.matches("[contenteditable]")) {
+      for (const child of [...node.children]) {
+        if (child instanceof HTMLElement) visit(child)
       }
-      used += height
+      return
+    }
+    if (node.matches("section, .proposal-sheet-body, article, header")) {
+      for (const child of [...node.children]) {
+        if (child instanceof HTMLElement) visit(child)
+      }
+      return
+    }
+    blocks.push(node)
+  }
+  visit(root)
+  return blocks
+}
+
+function unscaledBox(root: HTMLElement, node: HTMLElement) {
+  const rootRect = root.getBoundingClientRect()
+  const rect = node.getBoundingClientRect()
+  const scale = root.offsetWidth > 0 ? rootRect.width / root.offsetWidth : 1
+  const safe = scale > 0.05 ? scale : 1
+  return {
+    top: (rect.top - rootRect.top) / safe,
+    bottom: (rect.bottom - rootRect.top) / safe,
+    height: rect.height / safe,
+  }
+}
+
+function insertBreak(block: HTMLElement, height: number, page: number, marginMm: number) {
+  const gap = block.ownerDocument.createElement("div")
+  gap.dataset.autoPageBreak = "true"
+  gap.contentEditable = "false"
+  gap.className = "proposal-auto-page-break"
+  gap.style.height = `${Math.max(PAGE_GAP_PX, height)}px`
+  gap.style.marginLeft = `-${marginMm}mm`
+  gap.style.marginRight = `-${marginMm}mm`
+  gap.textContent = `Página ${page}`
+  block.parentElement?.insertBefore(gap, block)
+}
+
+export function editorHtmlWithoutBreaks(editor: HTMLElement) {
+  const clone = editor.cloneNode(true) as HTMLElement
+  clone.querySelectorAll("[data-auto-page-break]").forEach((node) => node.remove())
+  return clone.innerHTML
+}
+
+export function syncEditPageBreaks(root: HTMLElement, pageHeight: number, gapPx = PAGE_GAP_PX, marginMm = 20) {
+  root.querySelectorAll("[data-auto-page-break]").forEach((node) => node.remove())
+  const marginPx = mmToPx(marginMm)
+  const blocks = flowBlocks(root)
+  let page = 1
+  let pageOrigin = 0
+  for (const block of blocks) {
+    let box = unscaledBox(root, block)
+    const limit = pageOrigin + pageHeight - marginPx
+    if (box.top > pageOrigin + 8 && box.bottom > limit) {
+      const spacer = Math.max(gapPx, pageOrigin + pageHeight - box.top + gapPx + marginPx)
+      insertBreak(block, spacer, page + 1, marginMm)
+      page += 1
+      pageOrigin += pageHeight + gapPx
+      box = unscaledBox(root, block)
+    }
+    if (box.bottom > pageOrigin + pageHeight) {
+      page = Math.max(page, Math.ceil((box.bottom + gapPx) / (pageHeight + gapPx)))
     }
   }
-  return page
+  return Math.max(page, coverPageCount(root, pageHeight, gapPx))
+}
+
+export function coverPageCount(root: HTMLElement, pageHeight: number, gapPx = PAGE_GAP_PX) {
+  const height = Math.max(root.scrollHeight, root.offsetHeight)
+  if (height <= pageHeight + 6) return 1
+  const stride = pageHeight + gapPx
+  return Math.max(1, Math.ceil((height - 6) / stride))
 }

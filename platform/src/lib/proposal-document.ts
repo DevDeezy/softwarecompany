@@ -39,6 +39,7 @@ export function formatProposalTitle(title: string) {
 }
 
 type DocumentMeta = {
+  version?: number
   order: string[]
   titles: Record<string, string>
   layout?: Partial<ProposalLayout>
@@ -143,6 +144,7 @@ function readMeta(sections: Record<string, string>): DocumentMeta {
   try {
     const parsed = JSON.parse(raw) as DocumentMeta
     return {
+      version: typeof parsed.version === "number" ? parsed.version : undefined,
       order: Array.isArray(parsed.order) ? parsed.order.filter((id) => typeof id === "string") : [],
       titles: parsed.titles && typeof parsed.titles === "object" ? parsed.titles : {},
       layout: parsed.layout,
@@ -162,8 +164,21 @@ export function readLayout(sections: Record<string, string>): ProposalLayout {
   }
 }
 
+const STANDARD_TITLES = new Map(PROPOSAL_SECTIONS.map((section) => [section.id, section.title]))
+
+function documentFromId(id: string, titles: Record<string, string>): ProposalDocument {
+  return {
+    id,
+    title: titles[id] || STANDARD_TITLES.get(id as (typeof PROPOSAL_SECTIONS)[number]["id"]) || "Documento",
+    custom: !STANDARD_TITLES.has(id as (typeof PROPOSAL_SECTIONS)[number]["id"]),
+  }
+}
+
 export function listDocuments(sections: Record<string, string>): ProposalDocument[] {
   const meta = readMeta(sections)
+  if ((meta.version ?? 0) >= 2) {
+    return meta.order.filter((id) => id && id !== DOCUMENT_META_KEY).map((id) => documentFromId(id, meta.titles))
+  }
   const standard = PROPOSAL_SECTIONS.map((section) => ({
     id: section.id,
     title: meta.titles[section.id] || section.title,
@@ -187,8 +202,9 @@ export function writeDocuments(sections: Record<string, string>, documents: Prop
     next[document.id] = sections[document.id] ?? ""
   }
   next[DOCUMENT_META_KEY] = JSON.stringify({
-    order: documents.filter((document) => document.custom).map((document) => document.id),
-    titles: Object.fromEntries(documents.filter((document) => document.custom).map((document) => [document.id, document.title])),
+    version: 2,
+    order: documents.map((document) => document.id),
+    titles: Object.fromEntries(documents.map((document) => [document.id, document.title])),
     layout: readLayout(sections),
   })
   return next

@@ -99,8 +99,15 @@ export async function assembleGenerationContext(companyId: string, proposalId: s
   return { context: clip(context, 70_000), sections, documents };
 }
 
+const STANDARD_TITLES = new Map(STANDARD_SECTIONS.map((section) => [section.id, section.title]));
+
 export function listSectionTitles(sections: Record<string, string>) {
   const meta = readMeta(sections);
+  if ((meta.version ?? 0) >= 2) {
+    return meta.order
+      .filter((id) => id && id !== META_KEY)
+      .map((id) => ({ id, title: meta.titles[id] || STANDARD_TITLES.get(id as typeof STANDARD_SECTIONS[number]["id"]) || "Documento" }));
+  }
   const standard = STANDARD_SECTIONS.map((section) => ({ id: section.id, title: meta.titles[section.id] || section.title }));
   const customIds = [
     ...meta.order.filter((id) => id.startsWith("custom-")),
@@ -243,18 +250,23 @@ export async function generateProposalContent(
 
 function readMeta(sections: Record<string, string>) {
   try {
-    const parsed = JSON.parse(sections[META_KEY] ?? "{}") as { order?: string[]; titles?: Record<string, string>; layout?: unknown };
-    return { order: parsed.order ?? [], titles: parsed.titles ?? {}, layout: parsed.layout };
+    const parsed = JSON.parse(sections[META_KEY] ?? "{}") as { version?: number; order?: string[]; titles?: Record<string, string>; layout?: unknown };
+    return { version: parsed.version, order: parsed.order ?? [], titles: parsed.titles ?? {}, layout: parsed.layout };
   } catch {
-    return { order: [] as string[], titles: {} as Record<string, string>, layout: undefined };
+    return { version: undefined, order: [] as string[], titles: {} as Record<string, string>, layout: undefined };
   }
 }
 
 function writeMeta(sections: Record<string, string>, id: string, title: string) {
   const meta = readMeta(sections);
+  const current = listSectionTitles(sections);
+  const order = [...current.map((document) => document.id).filter((item) => item !== id), id];
+  const titles = Object.fromEntries(current.map((document) => [document.id, document.title]));
+  titles[id] = title;
   return JSON.stringify({
-    order: [...meta.order.filter((item) => item !== id), id],
-    titles: { ...meta.titles, [id]: title },
+    version: 2,
+    order,
+    titles,
     layout: meta.layout,
   });
 }

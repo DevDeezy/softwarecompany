@@ -34,7 +34,11 @@ export function getPublicTenderReference(tender: TenderReferenceSource) {
   return title ? `«${title}»` : "procedimento sem referência pública"
 }
 
+const UUID_ANY = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
+
 export function replaceInternalTenderId(text: string, tenderId: string | null | undefined, publicReference: string) {
-  if (!text || !tenderId || !isInternalTenderId(tenderId)) return text
-  return text.split(tenderId).join(publicReference)
+  if (!text || !publicReference) return text
+  let next = text
+  if (tenderId && isInternalTenderId(tenderId)) next = next.split(tenderId).join(publicReference)
+  return next.replace(new RegExp(`(procedimento\\s+)${UUID_ANY.source}`, "gi"), `$1${publicReference}`)
 }

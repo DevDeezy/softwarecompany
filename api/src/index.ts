@@ -46,6 +46,29 @@ import { listSourceDocuments } from "./source-documents.js";
 
 const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 });
 
+const parseJsonBody = app.getDefaultJsonParser("error", "error");
+app.removeContentTypeParser("application/json");
+app.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) => {
+  const text = typeof body === "string" ? body.trim() : "";
+  if (!text) {
+    done(null, {});
+    return;
+  }
+  parseJsonBody(request, text, done);
+});
+app.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => {
+  const text = typeof body === "string" ? body.trim() : "";
+  if (!text) {
+    done(null, {});
+    return;
+  }
+  const error = Object.assign(new Error("Unsupported Media Type"), {
+    statusCode: 415,
+    code: "FST_ERR_CTP_INVALID_MEDIA_TYPE",
+  });
+  done(error, undefined);
+});
+
 const allowedOrigins = [
   "https://www.diogomendes.me",
   "https://diogomendes.me",
