@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { RelatedContracts } from "@/components/contracts/related-contracts"
 import { TenderInsightsCard } from "@/components/tenders/tender-insights"
+import { ContextChatDrawer } from "@/components/assistant/context-chat-drawer"
 import { Button } from "@/components/ui/button"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { DetailView } from "@/components/records/detail-view"
@@ -74,6 +75,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
       sections={sections}
       location={readLocation(record.location)}
     >
+      {id ? <ContextChatDrawer scope="tender" id={id} /> : null}
       {text(record.deadline) ? (
         <Button
           type="button"

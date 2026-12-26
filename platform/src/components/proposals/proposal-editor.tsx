@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
 import { ProposalWord } from "@/components/proposals/proposal-word"
 import { ProposalTools } from "@/components/proposals/proposal-tools"
+import { ContextChatDrawer } from "@/components/assistant/context-chat-drawer"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
@@ -211,6 +212,24 @@ export function ProposalEditor({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ContextChatDrawer
+            scope="proposal"
+            id={remote.id}
+            canInsert={canEdit}
+            onInsert={(text) => {
+              const activeId = activeDocument?.id ?? active
+              const current = sections[activeId] ?? "<p></p>"
+              const escaped = text
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/\n/g, "<br/>")
+              const next = writeLayout(writeDocuments({ ...currentSections(), [activeId]: `${current}<p>${escaped}</p>` }, documents), layout)
+              setBuffer(next)
+              setDirty(true)
+              saveVersion(next, "Texto inserido a partir do assistente.")
+            }}
+          />
           {tender?.deadline ? (
             <Button
               type="button"

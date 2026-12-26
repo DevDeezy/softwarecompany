@@ -39,6 +39,7 @@ import { registerProposalWorkspaceRoutes } from "./proposal-workspace.js";
 import { tenderInsights } from "./tender-insights.js";
 import { registerCompanyRoutes } from "./companies.js";
 import { registerFollowRoutes } from "./follows.js";
+import { registerAssistantRoutes } from "./assistant-routes.js";
 
 const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 });
 
@@ -163,6 +164,7 @@ registerWorkspaceRoutes(app);
 registerCompanyRoutes(app);
 registerFollowRoutes(app);
 registerProposalWorkspaceRoutes(app);
+registerAssistantRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);
