@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
+import { Sparkles } from "lucide-react"
 import { companyPath } from "@/lib/paths"
 import { formatEUR } from "@/lib/format"
 import { fetchTenderInsights, type TenderInsights } from "@/lib/remote-api"
@@ -24,68 +25,87 @@ export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
     }
   }, [tenderId])
 
+  const winTotal = insights?.winners.reduce((sum, winner) => sum + winner.wins, 0) ?? 0
+
   return (
-    <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-      <h2 className="font-medium">Inteligência do concurso</h2>
-      {error ? <p className="mt-2 text-sm text-muted-foreground">{error}</p> : null}
-      {!insights && !error ? <p className="mt-2 text-sm text-muted-foreground">A analisar contratos adjudicados…</p> : null}
+    <section className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
+        <Sparkles className="size-4 text-[#2563eb]" />
+        Inteligência do concurso
+      </h2>
+      {error ? <p className="mt-2 text-sm text-[#64748b]">{error}</p> : null}
+      {!insights && !error ? <p className="mt-2 text-sm text-[#64748b]">A analisar contratos adjudicados…</p> : null}
       {insights && insights.matchedContracts === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-2 text-sm text-[#64748b]">
           Ainda não há contratos históricos desta entidade adjudicante na base. Não são apresentados valores estimados.
         </p>
       ) : null}
       {insights && insights.matchedContracts > 0 ? (
-        <div className="mt-3 flex flex-col gap-3 text-sm">
-          <p className="text-muted-foreground">
-            {insights.matchedContracts} contrato{insights.matchedContracts === 1 ? "" : "s"} analisado{insights.matchedContracts === 1 ? "" : "s"} · {insights.scopeLabel}
-          </p>
-          <dl className="grid gap-2 sm:grid-cols-3">
-            <div>
-              <dt className="text-xs text-muted-foreground">Desconto médio face ao preço base</dt>
-              <dd className="font-medium">
-                {insights.averageDiscount == null
-                  ? "Sem preço base e preço contratual em simultâneo"
-                  : `${(insights.averageDiscount * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })}% · ${insights.discountSample} contratos`}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Valor médio adjudicado</dt>
-              <dd className="font-medium">{insights.averageAwardedValue == null ? "Sem preço contratual" : formatEUR(insights.averageAwardedValue)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Prazo médio de execução</dt>
-              <dd className="font-medium">
-                {insights.averageExecutionDays == null
-                  ? "Sem prazo de execução registado"
-                  : `${Math.round(insights.averageExecutionDays)} dias · ${insights.durationSample} contratos`}
-              </dd>
-            </div>
+        <div className="mt-4 flex flex-col gap-4">
+          <p className="text-xs text-[#64748b]">{insights.scopeLabel}</p>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <Kpi
+              label="Contratos semelhantes"
+              value={String(insights.matchedContracts)}
+              hint={insights.averageDiscount == null ? "Sem desconto calculável" : `Desconto médio ${(insights.averageDiscount * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })}%`}
+            />
+            <Kpi label="Valor médio adjudicado" value={insights.averageAwardedValue == null ? "—" : formatEUR(insights.averageAwardedValue)} hint={insights.averageAwardedValue == null ? "Sem preço contratual" : "Média dos contratos analisados"} />
+            <Kpi
+              label="Prazo médio de execução"
+              value={insights.averageExecutionDays == null ? "—" : `${Math.round(insights.averageExecutionDays)} dias`}
+              hint={insights.averageExecutionDays == null ? "Sem prazo registado" : `${insights.durationSample} contratos`}
+            />
           </dl>
-          <div>
-            <h3 className="text-sm font-medium">Empresas mais adjudicadas</h3>
-            {insights.winners.length === 0 ? (
-              <p className="mt-1 text-muted-foreground">Os contratos encontrados não identificam adjudicatários.</p>
-            ) : (
-              <ul className="mt-2 flex flex-col gap-1">
-                {insights.winners.map((winner) => (
-                  <li key={`${winner.nif ?? winner.name}`} className="flex flex-wrap items-baseline justify-between gap-2">
-                    {winner.nif ? (
-                      <Link href={companyPath(winner.nif)} className="underline-offset-4 hover:underline">
-                        {winner.name}
-                      </Link>
-                    ) : (
-                      <span>{winner.name}</span>
-                    )}
-                    <span className="text-muted-foreground">
-                      {winner.wins} adjudicaç{winner.wins === 1 ? "ão" : "ões"} · {formatEUR(winner.totalValue)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <h3 className="text-sm font-medium text-[#0f172a]">Empresas mais adjudicadas</h3>
+              {insights.winners.length === 0 ? (
+                <p className="mt-2 text-sm text-[#64748b]">Os contratos encontrados não identificam adjudicatários.</p>
+              ) : (
+                <ol className="mt-2 flex flex-col gap-2">
+                  {insights.winners.map((winner, index) => (
+                    <li key={`${winner.nif ?? winner.name}`} className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="min-w-0 truncate">
+                        <span className="mr-2 text-[#64748b]">{index + 1}.</span>
+                        {winner.nif ? (
+                          <Link href={companyPath(winner.nif)} className="text-[#2563eb] hover:underline">{winner.name}</Link>
+                        ) : winner.name}
+                      </span>
+                      <span className="shrink-0 text-[#64748b]">{winner.wins}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              {insights.winners.map((winner) => {
+                const share = winTotal > 0 ? (winner.wins / winTotal) * 100 : 0
+                return (
+                  <div key={`bar-${winner.nif ?? winner.name}`}>
+                    <div className="mb-1 flex justify-between text-xs text-[#64748b]">
+                      <span className="truncate">{winner.name}</span>
+                      <span>{share.toLocaleString("pt-PT", { maximumFractionDigits: 0 })}%</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[#eff6ff]">
+                      <div className="h-full rounded-full bg-[#2563eb]" style={{ width: `${Math.max(share, 4)}%` }} />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
       ) : null}
     </section>
+  )
+}
+
+function Kpi({ label, value, hint }: { label: string; value: string; hint: string }) {
+  return (
+    <div className="rounded-xl bg-[#f8fafc] px-3 py-2">
+      <dt className="text-xs text-[#64748b]">{label}</dt>
+      <dd className="mt-1 text-lg font-semibold tabular-nums text-[#0f172a]">{value}</dd>
+      <p className="text-xs text-[#64748b]">{hint}</p>
+    </div>
   )
 }

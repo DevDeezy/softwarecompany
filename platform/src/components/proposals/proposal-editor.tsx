@@ -29,6 +29,7 @@ import {
 } from "@/lib/proposal-document"
 import { downloadProposalPdf } from "@/lib/proposal-pdf"
 import { coverageFor } from "@/lib/queries"
+import { getPublicTenderReference, replaceInternalTenderId } from "@/lib/tender-reference"
 import { ApiError, fetchCompany, fetchProposal, fetchRemoteTender, patchProposal } from "@/lib/remote-api"
 import type { ProposalStatus, Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
@@ -138,7 +139,13 @@ export function ProposalEditor({ id }: { id: string }) {
   const isLatest = viewing.id === latest.id
   const locked = remote.status === "submetida" || remote.status === "ganha" || remote.status === "perdida"
   const canEdit = can("propostas") && !locked && isLatest
-  const sections = isLatest && buffer ? buffer : viewing.sections
+  const rawSections = isLatest && buffer ? buffer : viewing.sections
+  const sections = tender && tenderId
+    ? Object.fromEntries(Object.entries(rawSections).map(([key, value]) => [
+        key,
+        key === "__documents" ? value : replaceInternalTenderId(value, tenderId, getPublicTenderReference(tender)),
+      ]))
+    : rawSections
   const visibleDocuments = isLatest ? documents : listDocuments(viewing.sections)
   const activeDocument = visibleDocuments.find((document) => document.id === active) ?? visibleDocuments[0]
   const cover = tender && tender.subcategoryId ? safeCover(tender, qualifications) : null
@@ -176,7 +183,7 @@ export function ProposalEditor({ id }: { id: string }) {
         title: proposalTitle,
         companyName: company.name,
         nipc: company.nipc,
-        tenderReference: tender?.reference ?? "",
+        tenderReference: tender ? getPublicTenderReference(tender) : "",
         tenderTitle: tender?.title ?? "",
         authority: tender?.entity ?? "",
         municipality: tender?.concelho ?? "",
@@ -438,7 +445,7 @@ export function ProposalEditor({ id }: { id: string }) {
               companyName: company.name,
               nipc: company.nipc,
               title: remote.title,
-              tenderReference: tender?.reference ?? "",
+              tenderReference: tender ? getPublicTenderReference(tender) : "",
               tenderTitle: tender?.title ?? "",
               authority: tender?.entity ?? "",
               municipality: tender?.concelho ?? "",

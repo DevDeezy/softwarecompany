@@ -123,6 +123,8 @@ export async function searchTenders(filters: TenderFilters) {
               t.construction_relevant AS "constructionRelevant",
               t.source_url AS "sourceUrl",
               t.announcement_number AS "announcementNumber",
+              t.procedure_code AS "procedureCode",
+              t.external_id AS "externalId",
               COALESCE(
                 json_agg(json_build_object(
                   'subcategoryId', ar.subcategory_id,

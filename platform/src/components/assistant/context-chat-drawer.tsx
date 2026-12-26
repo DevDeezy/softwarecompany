@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { Bot, Paperclip, Send, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
@@ -10,6 +11,7 @@ type ChatMessage = {
   id: string
   role: "user" | "assistant"
   content: string
+  createdAt?: string
 }
 
 type ChatDocument = {
@@ -47,13 +49,17 @@ export function ContextChatDrawer({
   id,
   canInsert,
   onInsert,
+  layout = "overlay",
+  onCollapse,
 }: {
   scope: "tender" | "proposal"
   id: string
   canInsert?: boolean
   onInsert?: (text: string) => void
+  layout?: "overlay" | "docked"
+  onCollapse?: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(layout === "docked")
   const [state, setState] = useState<ChatState | null>(null)
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState(false)
@@ -67,9 +73,9 @@ export function ContextChatDrawer({
   }
 
   useEffect(() => {
-    if (!open) return
+    if (!open && layout !== "docked") return
     reload().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Não foi possível abrir o assistente."))
-  }, [open, base])
+  }, [open, base, layout])
 
   async function send(message: string) {
     const text = message.trim()
@@ -105,15 +111,9 @@ export function ContextChatDrawer({
 
   const prompts = scope === "tender" ? TENDER_PROMPTS : PROPOSAL_PROMPTS
 
-  return (
-    <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Assistente IA
-      </Button>
-      {open ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={() => setOpen(false)}>
+  const panel = (
           <aside
-            className="flex h-full w-full max-w-md flex-col bg-card shadow-xl"
+            className={layout === "docked" ? "flex h-full min-h-[70vh] w-full flex-col bg-white" : "flex h-full w-full max-w-md flex-col bg-card shadow-xl"}
             onClick={(event) => event.stopPropagation()}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
@@ -125,13 +125,16 @@ export function ContextChatDrawer({
               }
             }}
           >
-            <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
+            <header className="flex items-start justify-between gap-3 border-b border-[#e2e8f0] px-4 py-3">
               <div>
-                <h2 className="font-medium">Assistente IA</h2>
+                <h2 className="flex items-center gap-1.5 font-medium text-[#0f172a]">
+                  <Sparkles className="size-4 text-[#2563eb]" />
+                  Assistente IA
+                </h2>
                 {state?.configured ? (
-                  <p className="mt-1 text-xs text-muted-foreground">{state.provider} · {state.model}</p>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[#15803d]"><span className="size-1.5 rounded-full bg-[#15803d]" /> Online · {state.provider} · {state.model}</p>
                 ) : (
-                  <p className="mt-1 text-xs text-muted-foreground">Sem modelo configurado</p>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700"><span className="size-1.5 rounded-full bg-amber-500" /> Sem modelo configurado</p>
                 )}
               </div>
               <div className="flex gap-2">
@@ -147,7 +150,7 @@ export function ContextChatDrawer({
                 >
                   Limpar
                 </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Fechar</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); onCollapse?.() }} aria-label="Fechar assistente">—</Button>
               </div>
             </header>
 
@@ -221,15 +224,29 @@ export function ContextChatDrawer({
                 ))}
               </div>
 
-              <ol className="flex flex-col gap-2">
+              {(state?.messages ?? []).length === 0 ? (
+                <div className="flex gap-2">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"><Bot className="size-4" /></span>
+                  <p className="rounded-2xl bg-[#eff6ff] px-3 py-2 text-sm text-[#0f172a]">
+                    Olá. Posso resumir este {scope === "tender" ? "concurso" : "proposta"}, cruzar o caderno de encargos com os dados da empresa e assinalar o que falta confirmar.
+                  </p>
+                </div>
+              ) : null}
+              <ol className="flex flex-col gap-3">
                 {(state?.messages ?? []).map((message) => (
-                  <li key={message.id} className={message.role === "user" ? "ml-6 rounded-lg bg-[#185abd] px-3 py-2 text-sm text-white" : "mr-4 rounded-lg bg-muted px-3 py-2 text-sm"}>
-                    <p className="whitespace-pre-wrap">{message.content}</p>
-                    {message.role === "assistant" && canInsert && onInsert ? (
-                      <button type="button" className="mt-2 text-xs underline" onClick={() => onInsert(message.content)}>
-                        Inserir na proposta
-                      </button>
-                    ) : null}
+                  <li key={message.id} className={message.role === "user" ? "flex flex-row-reverse gap-2" : "flex gap-2"}>
+                    <span className={message.role === "user" ? "grid size-7 shrink-0 place-items-center rounded-full bg-[#2563eb] text-[11px] font-semibold text-white" : "grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"}>
+                      {message.role === "user" ? "Eu" : <Bot className="size-4" />}
+                    </span>
+                    <div className={message.role === "user" ? "max-w-[85%] rounded-2xl bg-[#2563eb] px-3 py-2 text-sm text-white" : "max-w-[85%] rounded-2xl bg-[#f8fafc] px-3 py-2 text-sm text-[#0f172a]"}>
+                      <MessageBody text={message.content} />
+                      {message.createdAt ? <p className={message.role === "user" ? "mt-1 text-[10px] text-white/70" : "mt-1 text-[10px] text-[#64748b]"}>{formatTime(message.createdAt)}</p> : null}
+                      {message.role === "assistant" && canInsert && onInsert ? (
+                        <button type="button" className="mt-2 text-xs underline" onClick={() => onInsert(message.content)}>
+                          Inserir na proposta
+                        </button>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -238,24 +255,70 @@ export function ContextChatDrawer({
             </div>
 
             <form
-              className="flex gap-2 border-t p-3"
+              className="border-t border-[#e2e8f0] p-3"
               onSubmit={(event) => {
                 event.preventDefault()
                 void send(draft)
               }}
             >
-              <textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder="Pergunte sobre este concurso ou proposta"
-                className="min-h-16 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
-              />
-              <Button type="submit" disabled={pending || !draft.trim()}>Enviar</Button>
+              {(state?.documents ?? []).length > 0 ? (
+                <ul className="mb-2 flex flex-wrap gap-1">
+                  {state?.documents.map((document) => (
+                    <li key={document.id} className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[11px]">{document.filename}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex items-center gap-2">
+                <button type="button" className="grid size-9 place-items-center rounded-full border border-[#e2e8f0]" aria-label="Anexar ficheiro" onClick={() => fileRef.current?.click()}>
+                  <Paperclip className="size-4" />
+                </button>
+                <input
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder="Faça a sua pergunta..."
+                  className="h-10 min-w-0 flex-1 rounded-full border border-[#e2e8f0] px-3 text-sm outline-none focus:border-[#2563eb]"
+                />
+                <button type="submit" disabled={pending || !draft.trim()} className="grid size-9 place-items-center rounded-full bg-[#2563eb] text-white disabled:opacity-50" aria-label="Enviar">
+                  <Send className="size-4" />
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] text-[#64748b]">
+                {scope === "tender" ? "Pergunte sobre este concurso, peça análises, ou compare com outros." : "Pergunte sobre esta proposta, peça análises, ou compare com o concurso."}
+              </p>
             </form>
           </aside>
+  )
+
+  if (layout === "docked") return panel
+
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        Assistente IA
+      </Button>
+      {open ? (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={() => setOpen(false)}>
+          {panel}
         </div>
       ) : null}
     </>
+  )
+}
+
+function formatTime(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
+}
+
+function MessageBody({ text }: { text: string }) {
+  const lines = text.split("\n")
+  return (
+    <div className="space-y-1 whitespace-pre-wrap">
+      {lines.map((line, index) => (
+        <p key={`${index}-${line.slice(0, 12)}`}>{line.replace(/^[-*]\s+/, "• ")}</p>
+      ))}
+    </div>
   )
 }
 

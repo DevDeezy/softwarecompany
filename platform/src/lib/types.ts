@@ -64,6 +64,9 @@ export type Tender = {
   id: string
   reference: string
   procedureCode: string
+  announcementNumber?: string
+  externalId?: string
+  drNumber?: string
   title: string
   object: string
   aiSummary: string

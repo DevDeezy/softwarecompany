@@ -2,22 +2,24 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
+import { FormEvent, useEffect, useRef, useState } from "react"
 import {
   Bell,
-  FilePenLine,
   Building2,
+  ChevronUp,
+  FilePenLine,
   FileSignature,
   Landmark,
   LayoutDashboard,
   Lock,
   LogOut,
   Menu,
+  Search,
   Settings,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react"
 import { Mark } from "@/components/mark"
-import { BackButton } from "@/components/shell/back-link"
 import { ShellFallback } from "@/components/shell/fallback"
 import { Button } from "@/components/ui/button"
 import {
@@ -54,22 +56,6 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
-function titleFor(pathname: string) {
-  if (pathname.startsWith("/propostas/nova")) return "Nova proposta"
-  if (pathname.startsWith("/propostas/")) return "Proposta"
-  if (pathname.startsWith("/propostas")) return "Propostas"
-  if (pathname.startsWith("/contratos/")) return "Contrato"
-  if (pathname.startsWith("/contratos")) return "Contratos"
-  if (pathname.startsWith("/empresas/")) return "Empresa"
-  if (pathname.startsWith("/empresas")) return "Empresas"
-  if (pathname.startsWith("/concursos/")) return "Concurso"
-  if (pathname.startsWith("/concursos")) return "Concursos"
-  if (pathname.startsWith("/alertas")) return "Alertas"
-  if (pathname.startsWith("/cofre")) return "Cofre"
-  if (pathname.startsWith("/definicoes")) return "Definições"
-  return "Painel"
-}
-
 function NavLinks({
   pathname,
   onNavigate,
@@ -93,21 +79,17 @@ function NavLinks({
             href={item.href}
             onClick={onNavigate}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
-              active
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
+              "flex items-center gap-2.5 rounded-full px-3 py-2 text-sm transition-colors",
+              active ? "bg-[#2563eb] text-white" : "text-[#94a3b8] hover:bg-[#1e293b] hover:text-white",
             )}
           >
             <Icon className="size-4 shrink-0" />
             <span className="flex-1">{item.label}</span>
             {item.href === "/alertas" && unread > 0 ? (
-              <span className="rounded-full bg-sidebar-primary px-1.5 text-[11px] font-semibold text-sidebar-primary-foreground">
-                {unread}
-              </span>
+              <span className="rounded-full bg-[#f59e0b] px-1.5 text-[11px] font-semibold text-[#0f172a]">{unread}</span>
             ) : null}
             {isLocked ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-sidebar-primary">
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#f59e0b]">
                 <Lock className="size-3" />
                 Plus
               </span>
@@ -119,19 +101,30 @@ function NavLinks({
   )
 }
 
+function AiCard({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <div className="mx-3 mb-3 rounded-2xl border border-white/10 bg-[#172554]/70 p-3 text-white">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Sparkles className="size-4 text-[#93c5fd]" />
+        Powered by AI
+      </p>
+      <p className="mt-1 text-xs leading-5 text-slate-300">Encontre, resuma e analise contratos públicos com IA.</p>
+      <Link href="/concursos" onClick={onNavigate} className="mt-2 inline-block text-xs font-medium text-[#93c5fd] hover:underline">
+        Abrir concursos
+      </Link>
+    </div>
+  )
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const router = useRouter()
   const popQueued = useRef(false)
-  const {
-    ready,
-    user,
-    plan,
-    logout,
-  } = useWorkspace()
+  const { ready, user, plan, logout } = useWorkspace()
   const [open, setOpen] = useState(false)
   const [unread, setUnread] = useState(0)
+  const [query, setQuery] = useState("")
   const companyName = readAccount()?.companyName || "Conta"
 
   useEffect(() => {
@@ -164,6 +157,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void logout().then(() => router.replace("/"))
   }
 
+  function search(event: FormEvent) {
+    event.preventDefault()
+    const q = query.trim()
+    router.push(q ? `/concursos/?q=${encodeURIComponent(q)}` : "/concursos/")
+  }
+
   useEffect(() => {
     if (!isRemoteEnabled()) return
     let cancelled = false
@@ -182,124 +181,100 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!user) return <ShellFallback />
 
   const locked = (minPlan: PlanId) => !planAtLeast(plan.id, minPlan)
+  const initial = (user.name || companyName || "P").trim().slice(0, 1).toUpperCase()
 
   const brand = (
     <Link href="/painel" className="flex items-center gap-2.5 px-2">
-      <span className="flex size-9 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+      <span className="flex size-9 items-center justify-center rounded-xl bg-[#f59e0b] text-[#0f172a]">
         <Mark className="size-5" />
       </span>
       <span>
-        <span className="font-heading block text-lg leading-none text-white">
+        <span className="flex items-center gap-1.5 text-lg font-semibold leading-none text-white">
           Pórtico
+          <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-[#93c5fd]">AI</span>
         </span>
-        <span className="text-[11px] tracking-wide text-sidebar-foreground/60">
-          {companyName}
-        </span>
+        <span className="text-[11px] tracking-wide text-slate-400">{companyName}</span>
       </span>
     </Link>
   )
 
+  const userMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left hover:bg-[#1e293b]">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#2563eb] text-sm font-semibold text-white">{initial}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-white">{user.name}</span>
+          <span className="block truncate text-[11px] text-slate-400">{companyName}</span>
+        </span>
+        <ChevronUp className="size-4 text-slate-400" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel>
+          {user.job}
+          <span className="mt-0.5 block font-normal text-muted-foreground">
+            {ROLE_LABELS[user.role]} · {user.email}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={endSession}>
+          <LogOut />
+          Terminar sessão
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   return (
-    <div className="flex min-h-screen bg-background">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
-        <div className="px-4 py-5">{brand}</div>
-        <div className="flex-1 px-3">
-          <NavLinks
-            pathname={pathname}
-            locked={locked}
-            unread={unread}
-          />
+    <div className="flex min-h-screen bg-[#f4f6fa]">
+      <aside className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col bg-[#0f172a] text-slate-200 md:flex">
+        <div className="px-3 py-5">{brand}</div>
+        <div className="flex-1 overflow-auto px-3">
+          <NavLinks pathname={pathname} locked={locked} unread={unread} />
         </div>
-        <div className="border-t border-sidebar-border px-3 py-3">
-          <button
-            type="button"
-            onClick={endSession}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
-          >
-            <LogOut className="size-4 shrink-0" />
-            <span className="flex-1 text-left">Terminar sessão</span>
-          </button>
-          <p className="px-3 pt-3 text-[11px] leading-5 text-sidebar-foreground/55">
-            Anúncios importados de dados.gov.pt, BASE e Diário da República
-          </p>
-        </div>
+        <AiCard />
+        <div className="border-t border-white/10 px-2 py-3">{userMenu}</div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#e2e8f0] bg-white px-4 md:px-6">
           <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger
-              render={
-                <Button variant="outline" size="icon" className="md:hidden" />
-              }
-              aria-label="Abrir navegação"
-            >
+            <SheetTrigger render={<Button variant="outline" size="icon" className="md:hidden" />} aria-label="Abrir navegação">
               <Menu />
             </SheetTrigger>
-            <SheetContent
-              side="left"
-              className="w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
-            >
-              <div className="px-4 py-5">{brand}</div>
+            <SheetContent side="left" className="w-72 border-sidebar-border bg-[#0f172a] p-0 text-slate-200">
+              <div className="px-3 py-5">{brand}</div>
               <div className="flex h-full flex-col">
                 <div className="px-3">
-                  <NavLinks
-                    pathname={pathname}
-                    onNavigate={() => setOpen(false)}
-                    locked={locked}
-                    unread={unread}
-                  />
+                  <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} locked={locked} unread={unread} />
                 </div>
-                <div className="mt-auto border-t border-sidebar-border px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false)
-                      endSession()
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
-                  >
-                    <LogOut className="size-4 shrink-0" />
-                    <span className="flex-1 text-left">Terminar sessão</span>
-                  </button>
+                <div className="mt-auto pb-4">
+                  <AiCard onNavigate={() => setOpen(false)} />
+                  <div className="px-2">{userMenu}</div>
                 </div>
               </div>
             </SheetContent>
           </Sheet>
 
-          <BackButton pathname={pathname} />
+          <form onSubmit={search} className="relative min-w-0 flex-1 max-w-xl">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#64748b]" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Pesquisar concursos, empresas..."
+              aria-label="Pesquisar concursos"
+              className="h-10 w-full rounded-full border border-[#e2e8f0] bg-[#f8fafc] pr-4 pl-9 text-sm outline-none focus:border-[#2563eb]"
+            />
+          </form>
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{titleFor(pathname)}</p>
-            <p className="truncate text-xs text-muted-foreground md:hidden">
-              {ROLE_LABELS[user.role]} · {plan.name}
-            </p>
-          </div>
-
-          <span className="hidden rounded-full bg-copper/12 px-2.5 py-1 text-xs font-medium text-copper sm:inline">
-            Plano {plan.name}
+          <Link href="/alertas" className="relative grid size-10 place-items-center rounded-full border border-[#e2e8f0] text-[#0f172a]" aria-label="Alertas">
+            <Bell className="size-4" />
+            {unread > 0 ? <span className="absolute top-2 right-2 size-2 rounded-full bg-red-500" /> : null}
+          </Link>
+          <span className="grid size-9 place-items-center rounded-full bg-[#0f172a] text-sm font-semibold text-white" title={user.name}>
+            {initial}
           </span>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-              <span className="max-w-28 truncate sm:max-w-none">{user.name}</span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuLabel>
-                {user.job}
-                <span className="mt-0.5 block font-normal text-muted-foreground">
-                  {ROLE_LABELS[user.role]} · {user.email}
-                </span>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={endSession}>
-                <LogOut />
-                Terminar sessão
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </header>
-        <main className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 md:px-6 md:py-6">{children}</main>
       </div>
     </div>
   )

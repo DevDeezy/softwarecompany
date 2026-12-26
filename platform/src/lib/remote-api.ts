@@ -45,6 +45,9 @@ type RemoteTender = {
   pdfUrl: string | null
   baseUrl: string | null
   announcementNumber: string | null
+  procedureCode?: string | null
+  externalId?: string | null
+  drNumber?: string | null
   alvara: { subcategoryId: string; classe: number | null; inferred: boolean }[]
   alvaraFit?: { status: "compativel" | "em-falta" | "sem-exigencia"; label: string; detail: string }
 }
@@ -362,8 +365,22 @@ export async function fetchRemoteTender(id: string, signal?: AbortSignal) {
     pdfUrl: pdfFromTender(body.tender),
     baseUrl: baseFromTender(body.tender),
     announcementNumber: (body.tender.announcement_number as string | null) ?? null,
+    procedureCode: (body.tender.procedure_code as string | null) ?? null,
+    externalId: (body.tender.external_id as string | null) ?? null,
+    drNumber: drFromExtra(body.tender.extra),
     alvara: (body.tender.alvara as RemoteTender["alvara"]) ?? [],
   })
+}
+
+function drFromExtra(extra: unknown) {
+  if (!extra || typeof extra !== "object") return null
+  const record = extra as Record<string, unknown>
+  for (const key of ["numDR", "drNumber", "nDR", "diario"]) {
+    const value = record[key]
+    if (typeof value === "string" && value.trim() && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value)) return value.trim()
+    if (typeof value === "number") return String(value)
+  }
+  return null
 }
 
 function extraRecord(tender: Record<string, unknown>) {
@@ -399,7 +416,10 @@ function toUiTender(row: RemoteTender): Tender {
   return {
     id: row.slug ?? row.id,
     reference: row.announcementNumber ?? "",
-    procedureCode: row.id,
+    procedureCode: row.procedureCode && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(row.procedureCode) ? row.procedureCode : "",
+    announcementNumber: row.announcementNumber ?? "",
+    externalId: row.externalId && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(row.externalId) ? row.externalId : "",
+    drNumber: row.drNumber ?? "",
     title: row.title,
     object: row.object ?? row.title,
     aiSummary: row.object ?? row.title,

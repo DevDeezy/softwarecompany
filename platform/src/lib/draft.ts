@@ -1,6 +1,7 @@
 import { formatEUR } from "@/lib/format"
 import { coverageFor, habilitacao } from "@/lib/queries"
 import type { SectionId, Tender } from "@/lib/types"
+import { getPublicTenderReference } from "@/lib/tender-reference"
 
 export type DraftCompany = {
   name: string
@@ -44,6 +45,7 @@ export function buildDraftSections(
     }
   }
   const consortium = !cover.ok
+  const publicReference = getPublicTenderReference(tender)
 
   const companyLines = [
     company?.name || "Identificação da empresa: preencha em Definições.",
@@ -57,7 +59,7 @@ export function buildDraftSections(
   const identificacao = [
     ...companyLines,
     "",
-    `Concorrente ao procedimento ${tender.procedureCode || "sem código"} (${tender.reference || "sem anúncio"}), promovido por ${tender.entity}, relativo a «${tender.title}».`,
+    `Concorrente ao procedimento ${publicReference}, promovido por ${tender.entity}, relativo a «${tender.title}».`,
   ].join("\n")
 
   const preco = [
@@ -99,7 +101,7 @@ export function buildDraftSections(
   ].join("\n")
 
   const declaracoes = [
-    `Declaração de aceitação do caderno de encargos e do programa do procedimento ${tender.procedureCode}.`,
+    `Declaração de aceitação do caderno de encargos e do programa do procedimento ${publicReference}.`,
     `Habilitação exigida: ${licenceLong} — ${licenceName}.`,
     cover.ok
       ? cover.reason

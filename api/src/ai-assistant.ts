@@ -2,6 +2,7 @@ import { extractText } from "unpdf";
 import { pool } from "./db.js";
 import { tenderInsights } from "./tender-insights.js";
 import { vaultValidity, VAULT_TYPE_LABEL, VAULT_VALIDITY_LABEL, isVaultType } from "./vault-status.js";
+import { drNumberFromExtra, getPublicTenderReference, replaceInternalTenderId } from "./tender-reference.js";
 
 export type AiProvider = "gemini" | "openai" | "anthropic" | "ollama";
 
@@ -310,9 +311,18 @@ export async function assembleProposalContext(companyId: string, proposalId: str
       [proposalId],
     ),
   ]);
+  const publicReference = tender
+    ? getPublicTenderReference({
+        announcementNumber: String(tender.announcementNumber ?? ""),
+        procedureCode: String(tender.procedureCode ?? ""),
+        externalId: String(tender.externalId ?? ""),
+        drNumber: drNumberFromExtra(tender.extra),
+        title: String(tender.title ?? ""),
+      })
+    : "";
   const sectionText = Object.entries(sections)
     .filter(([key]) => key !== "__documents")
-    .map(([key, html]) => `Secção ${key}:\n${clip(htmlToText(html), 6_000)}`)
+    .map(([key, html]) => `Secção ${key}:\n${clip(replaceInternalTenderId(htmlToText(html), row.tenderId, publicReference), 6_000)}`)
     .join("\n\n");
   const checklist = Array.isArray(row.checklist)
     ? row.checklist.map((item) => {
@@ -344,6 +354,8 @@ async function loadTender(id: string) {
   const result = await pool.query<Record<string, unknown>>(
     `SELECT t.id::text, t.title, t.object, t.ai_summary AS "aiSummary",
             t.announcement_number AS "announcementNumber",
+            t.procedure_code AS "procedureCode",
+            t.external_id AS "externalId",
             t.contracting_authority_name AS "authorityName",
             t.contracting_authority_nif AS "authorityNif",
             t.cpv_codes AS "cpvCodes", t.cpv_labels AS "cpvLabels",
@@ -371,7 +383,13 @@ function tenderBlock(tender: Record<string, unknown>) {
   return [
     "Concurso",
     `Título: ${text(tender.title)}`,
-    `Referência: ${text(tender.announcementNumber)}`,
+    `Referência: ${getPublicTenderReference({
+      announcementNumber: text(tender.announcementNumber),
+      procedureCode: text(tender.procedureCode),
+      externalId: text(tender.externalId),
+      drNumber: drNumberFromExtra(tender.extra),
+      title: text(tender.title),
+    })}`,
     `Entidade adjudicante: ${text(tender.authorityName)}`,
     `NIF: ${text(tender.authorityNif)}`,
     `Procedimento: ${text(tender.procedureLabel)}`,

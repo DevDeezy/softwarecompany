@@ -6,7 +6,7 @@ import type { PlanId } from "@/lib/types"
 import { planNameForMinimum } from "@/lib/permissions"
 
 const TONES = {
-  success: "bg-success/12 text-success",
+  success: "bg-[#dcfce7] text-[#15803d]",
   warning: "bg-warning/15 text-warning",
   danger: "bg-destructive/10 text-destructive",
   neutral: "bg-muted text-muted-foreground",
@@ -53,7 +53,7 @@ export function PageHeader({
             {eyebrow}
           </p>
         ) : null}
-        <h1 className="font-heading mt-1 text-3xl tracking-tight text-foreground sm:text-4xl">
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#0f172a]">
           {title}
         </h1>
         {description ? (
