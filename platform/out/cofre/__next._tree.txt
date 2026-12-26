@@ -1,6 +1,6 @@
-:HL["/softwarecompany/platform/_next/static/chunks/01u9h1bov_9fm.css","style"]
+:HL["/softwarecompany/platform/_next/static/chunks/3b7wc1vbv4-z1.css","style"]
 :HL["/softwarecompany/platform/_next/static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
 3:[["children",{"s":"__PAGE__","h":160}]]
 2:[["children",{"s":"cofre","h":96,"c":"$Q3"}]]
 1:[["children",{"s":"(app)","h":96,"c":"$Q2"}]]
-0:{"b":"QFTMTCHi8m2e6KTXUWKc2","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"6l3BeOgJnXzc92BCWq2FG","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

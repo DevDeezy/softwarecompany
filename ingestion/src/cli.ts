@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { pool } from "./store.js";
 import { syncContracts } from "./contracts-sync.js";
 import { notifyAlerts } from "./notify-alerts.js";
+import { notifyEmailAlerts } from "./notify-email.js";
 import { syncDr } from "./dr-sync.js";
 import { syncPortalContracts, syncPortalTenders } from "./portal-sync.js";
 import { reprocess, syncYear } from "./sync.js";
@@ -81,6 +82,8 @@ async function daemon() {
   cron.schedule(expression, () => {
     syncYear({ year: new Date().getUTCFullYear(), full: false })
       .then(() => downloadPendingSourceDocuments())
+      .then(() => notifyAlerts())
+      .then(() => notifyEmailAlerts())
       .catch((error) => {
         console.error(JSON.stringify({ event: "cron-failed", message: String(error) }));
       });
@@ -99,9 +102,13 @@ try {
   else if (command === "sync" && process.argv.includes("--portal")) {
     await syncPortalTenders(daysFromArgs());
     await downloadPendingSourceDocuments();
+    await notifyAlerts();
+    await notifyEmailAlerts();
   } else if (command === "sync") {
     await syncYear({ year: yearFromArgs(), full: process.argv.includes("--full") });
     await downloadPendingSourceDocuments();
+    await notifyAlerts();
+    await notifyEmailAlerts();
   } else if (command === "reprocess") {
     await reprocess();
     await downloadPendingSourceDocuments();
@@ -114,10 +121,13 @@ try {
   } else if (command === "dr") {
     await syncDr(daysFromArgs());
     await downloadPendingSourceDocuments();
+    await notifyAlerts();
+    await notifyEmailAlerts();
   } else if (command === "documents") {
     await downloadPendingSourceDocuments();
   } else if (command === "notify-alerts") {
     await notifyAlerts();
+    await notifyEmailAlerts();
   } else {
     console.error(
       "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | dr [--days 7] | documents | notify-alerts | reprocess",

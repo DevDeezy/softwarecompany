@@ -4,6 +4,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { registerAlertRoutes } from "./alerts.js";
+import { registerEmailAlertRoutes } from "./email-alerts.js";
 import { registerWorkspaceRoutes } from "./workspace-data.js";
 import { AccountError, ensureBootstrapAdmin, registerAccount, registrationEnabled } from "./accounts.js";
 import {
@@ -162,6 +163,7 @@ app.post("/api/v1/auth/logout", async (_request, reply) => {
 });
 
 registerAlertRoutes(app);
+registerEmailAlertRoutes(app);
 registerWorkspaceRoutes(app);
 registerCompanyRoutes(app);
 registerFollowRoutes(app);

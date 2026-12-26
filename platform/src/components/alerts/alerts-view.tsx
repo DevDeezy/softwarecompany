@@ -28,6 +28,7 @@ import { CATEGORIES, DISTRITOS, SUBCATEGORIES } from "@/mock/taxonomy"
 import type { AlertKind, AlertRule } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { WhatsAppAlerts } from "@/components/alerts/whatsapp-alerts"
+import { EmailAlerts } from "@/components/alerts/email-alerts"
 
 const EMPTY_RULE: AlertRule = {
   id: "",
@@ -127,6 +128,7 @@ export function AlertsView() {
         description="Correspondências com o alvará, lembretes de prazo e notificações por WhatsApp para concursos novos."
       />
 
+      <EmailAlerts />
       <WhatsAppAlerts />
 
       <Tabs defaultValue="caixa">
