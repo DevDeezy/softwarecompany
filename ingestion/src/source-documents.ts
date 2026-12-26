@@ -23,6 +23,12 @@ export function isPdfBuffer(buffer: Buffer) {
   return buffer.subarray(0, 5).toString("latin1") === "%PDF-";
 }
 
+export async function extractPdfText(buffer: Buffer) {
+  const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
+  const text = (Array.isArray(extracted.text) ? extracted.text.join("\n") : String(extracted.text ?? "")).trim();
+  return { text, pageCount: extracted.totalPages ?? null };
+}
+
 function looksLikeHtml(buffer: Buffer) {
   const head = buffer.subarray(0, 200).toString("utf8").trim().toLowerCase();
   return head.startsWith("<!doctype html") || head.startsWith("<html") || head.includes("<html");
@@ -182,21 +188,29 @@ async function downloadOne(id: string) {
     if (looksLikeHtml(buffer)) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
     const expectsPdf = row.mimeType === "application/pdf" || row.filename.toLowerCase().endsWith(".pdf");
     if (expectsPdf && !isPdfBuffer(buffer)) throw new Error("O ficheiro transferido não começa por %PDF-.");
-    const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
-    const text = (Array.isArray(extracted.text) ? extracted.text.join("\n") : String(extracted.text ?? "")).trim();
     const relative = path.join(row.scopeType, row.scopeId, `${id}-${safeName(row.filename)}`);
     const root = path.resolve(sourceDocumentsDir());
     const absolute = path.resolve(root, relative);
     if (!absolute.startsWith(root + path.sep)) throw new Error("Caminho de documento inválido.");
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, buffer);
+    let text: string | null = null;
+    let pageCount: number | null = null;
+    let extractionError: string | null = null;
+    try {
+      const extracted = await extractPdfText(buffer);
+      text = extracted.text;
+      pageCount = extracted.pageCount;
+    } catch (error) {
+      extractionError = error instanceof Error ? error.message : "Não foi possível extrair o texto do documento.";
+    }
     await pool.query(
       `UPDATE source_documents
           SET storage_path = $2, file_size = $3, extracted_text = $4, page_count = $5,
-              mime_type = 'application/pdf', download_status = 'downloaded', download_error = NULL,
+              mime_type = 'application/pdf', download_status = 'downloaded', download_error = $6,
               downloaded_at = now(), updated_at = now()
         WHERE id = $1`,
-      [id, relative, buffer.length, text, extracted.totalPages ?? null],
+      [id, relative, buffer.length, text, pageCount, extractionError],
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível transferir o documento.";

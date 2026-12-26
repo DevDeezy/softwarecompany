@@ -175,11 +175,15 @@ export function resolveStoredPath(storagePath: string) {
   return resolved;
 }
 
+export async function extractPdfText(buffer: Buffer) {
+  const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
+  const text = Array.isArray(extracted.text) ? extracted.text.join("\n") : String(extracted.text ?? "");
+  return { text: text.trim(), pageCount: extracted.totalPages ?? null, mimeType: "application/pdf" as const };
+}
+
 async function extractDocument(filename: string, mimeType: string, buffer: Buffer) {
   if (mimeType === "application/pdf" || filename.toLowerCase().endsWith(".pdf") || isPdfBuffer(buffer)) {
-    const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
-    const text = Array.isArray(extracted.text) ? extracted.text.join("\n") : String(extracted.text ?? "");
-    return { text: text.trim(), pageCount: extracted.totalPages ?? null, mimeType: "application/pdf" };
+    return extractPdfText(buffer);
   }
   if (mimeType.startsWith("text/") || /\.(txt|md|csv)$/i.test(filename)) {
     return { text: buffer.toString("utf8").trim(), pageCount: null, mimeType };
@@ -230,18 +234,29 @@ export async function downloadSourceDocument(id: string) {
     if (looksLikeHtml(buffer)) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
     const expectsPdf = row.mimeType === "application/pdf" || row.filename.toLowerCase().endsWith(".pdf") || /ext=\.pdf/i.test(row.sourceUrl);
     if (expectsPdf && !isPdfBuffer(buffer)) throw new Error("O ficheiro transferido não começa por %PDF-.");
-    const extracted = await extractDocument(row.filename, row.mimeType, buffer);
     const relative = path.join(row.scopeType, row.scopeId, `${row.id}-${safeName(row.filename)}`);
     const absolute = resolveStoredPath(relative);
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, buffer);
+    let extractedText: string | null = null;
+    let pageCount: number | null = null;
+    let mimeType = row.mimeType;
+    let extractionError: string | null = null;
+    try {
+      const extracted = await extractDocument(row.filename, row.mimeType, buffer);
+      extractedText = extracted.text;
+      pageCount = extracted.pageCount;
+      mimeType = extracted.mimeType;
+    } catch (error) {
+      extractionError = error instanceof Error ? error.message : "Não foi possível extrair o texto do documento.";
+    }
     await pool.query(
       `UPDATE source_documents
           SET storage_path = $2, file_size = $3, extracted_text = $4, page_count = $5,
-              mime_type = $6, download_status = 'downloaded', download_error = NULL,
+              mime_type = $6, download_status = 'downloaded', download_error = $7,
               downloaded_at = now(), updated_at = now()
         WHERE id = $1`,
-      [row.id, relative, buffer.length, extracted.text, extracted.pageCount, extracted.mimeType],
+      [row.id, relative, buffer.length, extractedText, pageCount, mimeType, extractionError],
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível transferir o documento.";

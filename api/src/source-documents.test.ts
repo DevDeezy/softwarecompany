@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assembleTenderContext } from "./ai-assistant.js";
-import { discoverSourceDocuments, isPdfBuffer, looksLikeHtml } from "./source-documents.js";
+import { discoverSourceDocuments, extractPdfText, isPdfBuffer, looksLikeHtml } from "./source-documents.js";
 
 test("document discovery keeps BASE ids and DR pdf links", () => {
   const base = discoverSourceDocuments({
@@ -19,6 +19,34 @@ test("pdf magic bytes reject an html block page", () => {
   assert.equal(looksLikeHtml(Buffer.from("<html>Request Rejected")), true);
   assert.equal(isPdfBuffer(Buffer.from("<html>Request Rejected")), false);
 });
+
+test("pdf text extraction reads a real pdf buffer on this Node runtime", async () => {
+  assert.equal(typeof (globalThis as { Iterator?: unknown }).Iterator, "function");
+  const extracted = await extractPdfText(minimalPdf("Contrato BASE"));
+  assert.match(extracted.text, /Contrato BASE/);
+  assert.equal(extracted.pageCount, 1);
+});
+
+function minimalPdf(text: string) {
+  const stream = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
+  const objects = [
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
+    `4 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj\n`,
+    "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+  ];
+  let body = "%PDF-1.1\n";
+  const offsets = [0];
+  for (const object of objects) {
+    offsets.push(body.length);
+    body += object;
+  }
+  const xref = body.length;
+  body += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "utf8");
+}
 
 test("tender assistant context includes downloaded source document text", async (t) => {
   const { pool } = await import("./db.js");
