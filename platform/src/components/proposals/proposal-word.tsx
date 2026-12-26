@@ -126,17 +126,16 @@ export function ProposalWord({
   }, [sections, visible])
 
   useEffect(() => {
-    if (scope !== "documento" || mode === "previsualizar") return
+    if (mode === "previsualizar") return
     const frame = window.requestAnimationFrame(() => {
       const sheet = sheetRef.current
       const body = sheet?.querySelector(".proposal-sheet-body")
       if (!sheet || !(body instanceof HTMLElement)) return
+      if (body.contains(window.document.activeElement)) return
       const box = pageBox(layout)
-      const pagePx = sheet.getBoundingClientRect().width * (box.heightMm / box.widthMm) / Math.max(zoom, 0.35)
-      const headerPx = layout.headerFooter ? 120 : 24
-      const count = syncEditPageBreaks(body, Math.max(240, pagePx - headerPx - 48))
+      const pagePx = sheet.offsetWidth * (box.heightMm / box.widthMm)
+      const count = syncEditPageBreaks(body, Math.max(320, pagePx))
       setPages(count)
-      setCurrentPage(1)
     })
     return () => window.cancelAnimationFrame(frame)
   }, [sections, visible, layout, scope, mode, activeHtml, zoom])
@@ -591,13 +590,25 @@ export function ProposalWord({
           void insertImageFiles([...event.dataTransfer.files])
         }}
       >
-        {mode !== "previsualizar" && scope === "documento" ? (
+        {mode !== "previsualizar" ? (
           <WordFrame layout={layout} canvasRef={canvasRef} onScroll={trackPage}>
+            <div className="relative" style={{ width: layout.orientation === "horizontal" ? "297mm" : "210mm", transform: `scale(${zoom})`, transformOrigin: "top center" }}>
+              {Array.from({ length: Math.max(pages, 1) }, (_, index) => (
+                <div
+                  key={index}
+                  data-proposal-page={index + 1}
+                  className="absolute right-0 left-0 bg-white shadow-md"
+                  style={{
+                    top: `calc(${index} * (${layout.orientation === "horizontal" ? "210mm" : "297mm"} + 36px))`,
+                    height: layout.orientation === "horizontal" ? "210mm" : "297mm",
+                  }}
+                />
+              ))}
             <article
               ref={sheetRef}
               data-proposal-sheet="edit"
-              className={sheetClass}
-              style={{ minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}
+              className={cn(sheetClass, "relative z-10 bg-transparent shadow-none")}
+              style={{ minHeight: sheetMin }}
               onMouseUp={applyPainter}
               onClick={(event) => selectImage(event.target)}
               onPointerDown={(event) => {
@@ -644,15 +655,24 @@ export function ProposalWord({
                       className="min-h-24 outline-none"
                       onFocus={() => onActive(document.id)}
                       onInput={() => commit(document.id)}
+                      onBlur={() => {
+                        commit(document.id)
+                        const body = sheetRef.current?.querySelector(".proposal-sheet-body")
+                        if (sheetRef.current && body instanceof HTMLElement) {
+                          const box = pageBox(layout)
+                          setPages(syncEditPageBreaks(body, Math.max(320, sheetRef.current.offsetWidth * (box.heightMm / box.widthMm))))
+                        }
+                      }}
                     />
                     {index === visible.length - 1 ? null : <hr />}
                   </section>
                 ))}
               </div>
             </article>
+            </div>
           </WordFrame>
         ) : null}
-        {mode !== "editar" || scope === "proposta" ? (
+        {mode !== "editar" ? (
           <WordFrame layout={layout} canvasRef={canvasRef} onScroll={trackPage}>
             <ProposalPagedSheets
               header={header}

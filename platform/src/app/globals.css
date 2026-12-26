@@ -181,15 +181,15 @@
   position: relative;
 }
 .proposal-auto-page-break {
-  margin: 18mm -20mm;
-  height: 26px;
+  margin: 0 -20mm;
+  min-height: 26px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  background: #e4e7ee;
+  padding-bottom: 4px;
+  background: linear-gradient(#fff 0 12px, #e4e7ee 12px calc(100% - 12px), #fff calc(100% - 12px));
   color: #64748b;
   font-size: 11px;
-  box-shadow: inset 0 8px 0 #fff, inset 0 -8px 0 #fff;
   user-select: none;
 }
 .proposal-theme-portico h1,

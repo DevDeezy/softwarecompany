@@ -138,7 +138,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const viewing = versions.find((version) => version.id === (viewingId ?? latest.id)) ?? latest
   const isLatest = viewing.id === latest.id
   const locked = remote.status === "submetida" || remote.status === "ganha" || remote.status === "perdida"
-  const canEdit = can("propostas") && !locked && isLatest
+  const canEdit = can("propostas") && isLatest
   const rawSections = isLatest && buffer ? buffer : viewing.sections
   const sections = tender && tenderId
     ? Object.fromEntries(Object.entries(rawSections).map(([key, value]) => [
@@ -340,8 +340,8 @@ export function ProposalEditor({ id }: { id: string }) {
         </UpgradeNote>
       ) : null}
       {locked ? (
-        <p className="rounded-xl bg-muted px-4 py-3 text-sm">
-          Esta proposta está {PROPOSAL_STATUS_LABEL[remote.status].toLocaleLowerCase("pt-PT")}. O texto fica só de leitura até voltar a uma fase de trabalho.
+        <p className="inline-flex w-fit rounded-full bg-[#f1f5f9] px-3 py-1 text-xs text-[#475569]">
+          {PROPOSAL_STATUS_LABEL[remote.status]} · o documento continua editável
         </p>
       ) : null}
       {cover && !cover.ok ? (
@@ -530,7 +530,7 @@ export function ProposalEditor({ id }: { id: string }) {
               <Button type="button" onClick={() => saveVersion()}>Guardar versão</Button>
             </div>
           ) : null}
-          {!isLatest && can("propostas") && !locked ? (
+          {!isLatest && can("propostas") ? (
             <Button
               className="mt-3 w-full"
               variant="outline"

@@ -5,7 +5,7 @@ import { formatProposalTitle, htmlToBlocks, type DocBlock, type ProposalLayout }
 import { cn } from "@/lib/utils"
 import type { WordHeader } from "@/components/proposals/proposal-word"
 
-export const PAGE_GAP_PX = 26
+export const PAGE_GAP_PX = 36
 
 export function pageBox(layout: ProposalLayout) {
   const landscape = layout.orientation === "horizontal"
@@ -125,7 +125,7 @@ function blockMarkup(block: DocBlock) {
   return `<${block.type} style="text-align:${block.align}">${block.html}</${block.type}>`
 }
 
-export function syncEditPageBreaks(root: HTMLElement, pageContentPx: number) {
+export function syncEditPageBreaks(root: HTMLElement, pageHeightPx: number, gapPx = PAGE_GAP_PX) {
   root.querySelectorAll("[data-auto-page-break]").forEach((node) => node.remove())
   const editors = [...root.querySelectorAll<HTMLElement>("[contenteditable]")]
   const hosts = editors.length > 0 ? editors : [root]
@@ -134,13 +134,14 @@ export function syncEditPageBreaks(root: HTMLElement, pageContentPx: number) {
   for (const host of hosts) {
     const blocks = [...host.children].filter((node): node is HTMLElement => node instanceof HTMLElement && !node.dataset.autoPageBreak)
     for (const block of blocks) {
-      const height = block.getBoundingClientRect().height
-      if (used > 0 && used + height > pageContentPx) {
+      const height = block.offsetHeight
+      if (used > 0 && used + height > pageHeightPx - 36) {
         page += 1
         const gap = root.ownerDocument.createElement("div")
         gap.dataset.autoPageBreak = "true"
         gap.contentEditable = "false"
         gap.className = "proposal-auto-page-break"
+        gap.style.height = `${Math.max(gapPx, pageHeightPx - used + gapPx)}px`
         gap.textContent = `Página ${page}`
         host.insertBefore(gap, block)
         used = 0
