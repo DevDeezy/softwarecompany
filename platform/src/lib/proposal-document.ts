@@ -88,6 +88,10 @@ export function sanitizeHtml(value: string) {
 
 function cleanNode(node: Element) {
   for (const child of [...node.children]) {
+    if (child instanceof HTMLElement && child.dataset.autoPageBreak === "true") {
+      child.remove()
+      continue
+    }
     if (!ALLOWED.has(child.tagName)) {
       child.replaceWith(...child.childNodes)
       continue

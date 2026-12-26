@@ -225,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <div className="flex min-h-screen bg-[#f4f6fa]">
+    <div className="flex h-screen overflow-hidden bg-[#f4f6fa]">
       <aside className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col bg-[#0f172a] text-slate-200 md:flex">
         <div className="px-3 py-5">{brand}</div>
         <div className="flex-1 overflow-auto px-3">
@@ -235,7 +235,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="border-t border-white/10 px-2 py-3">{userMenu}</div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex h-screen min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 grid h-16 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-[#e2e8f0] bg-white px-4 md:grid-cols-[1fr_minmax(0,32rem)_1fr] md:px-6">
           <div className="justify-self-start">
             <Sheet open={open} onOpenChange={setOpen}>
@@ -278,7 +278,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
         </header>
-        <main className="min-w-0 flex-1 px-4 py-5 md:px-6 md:py-6">{children}</main>
+        <main className={pathname.startsWith("/propostas/ver") ? "min-h-0 min-w-0 flex-1 overflow-hidden px-3 py-3 md:px-4" : "min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 md:px-6 md:py-6"}>{children}</main>
       </div>
     </div>
   )

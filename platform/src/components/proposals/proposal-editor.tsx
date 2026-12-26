@@ -196,14 +196,14 @@ export function ProposalEditor({ id }: { id: string }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-[110rem] flex-col gap-2 overflow-hidden" data-proposal-workspace="">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <BackLink fallback="/propostas/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
             Voltar às propostas
           </BackLink>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl tracking-tight">{proposalTitle}</h1>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h1 className="font-heading text-lg tracking-tight">{proposalTitle}</h1>
             <StatusPill tone={toneForProposal(remote.status)}>{PROPOSAL_STATUS_LABEL[remote.status]}</StatusPill>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -362,8 +362,8 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
       ) : null}
 
-      <div className="grid min-h-[calc(100vh-12rem)] gap-3 xl:grid-cols-[220px_minmax(0,1fr)_260px]">
-        <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
+      <div className="grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)_260px]">
+        <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-medium">Documentos</h2>
             {canEdit ? (
@@ -438,7 +438,7 @@ export function ProposalEditor({ id }: { id: string }) {
           ) : null}
         </div>
 
-        <div className="grid min-w-0 gap-4">
+        <div className="grid min-h-0 min-w-0 gap-4 overflow-hidden">
           <ProposalWord
             canEdit={canEdit}
             header={{
@@ -489,7 +489,7 @@ export function ProposalEditor({ id }: { id: string }) {
           />
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-3">
+        <aside className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
           <ProposalTools
             proposalId={proposalId}
             canEdit={canEdit}

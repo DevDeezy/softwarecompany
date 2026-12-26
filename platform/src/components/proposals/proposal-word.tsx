@@ -14,6 +14,7 @@ import {
   type ProposalLayout,
 } from "@/lib/proposal-document"
 import { fileToProposalImage, imageHtml, isProposalImage } from "@/lib/proposal-image"
+import { pageBox, ProposalPagedSheets, syncEditPageBreaks } from "@/components/proposals/proposal-pages"
 import { cn } from "@/lib/utils"
 
 export type WordHeader = {
@@ -94,7 +95,10 @@ export function ProposalWord({
   const editors = useRef<Record<string, HTMLDivElement | null>>({})
   const painter = useRef<string | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const fitted = useRef(false)
   const [pages, setPages] = useState(1)
+  const [currentPage, setCurrentPage] = useState(1)
   const [words, setWords] = useState(0)
 
   const visible = scope === "documento" ? documents.filter((document) => document.id === activeId) : documents
@@ -118,12 +122,54 @@ export function ProposalWord({
   }, [])
 
   useEffect(() => {
-    const sheet = sheetRef.current
-    if (!sheet) return
-    const pageHeight = layout.orientation === "horizontal" ? 680 : 980
-    setPages(Math.max(1, Math.ceil(sheet.scrollHeight / pageHeight)))
     setWords(visible.reduce((sum, document) => sum + wordCount(sections[document.id] ?? ""), 0))
-  }, [sections, visible, layout.orientation, activeHtml])
+  }, [sections, visible])
+
+  useEffect(() => {
+    if (scope !== "documento" || mode === "previsualizar") return
+    const frame = window.requestAnimationFrame(() => {
+      const sheet = sheetRef.current
+      const body = sheet?.querySelector(".proposal-sheet-body")
+      if (!sheet || !(body instanceof HTMLElement)) return
+      const box = pageBox(layout)
+      const pagePx = sheet.getBoundingClientRect().width * (box.heightMm / box.widthMm) / Math.max(zoom, 0.35)
+      const headerPx = layout.headerFooter ? 120 : 24
+      const count = syncEditPageBreaks(body, Math.max(240, pagePx - headerPx - 48))
+      setPages(count)
+      setCurrentPage(1)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [sections, visible, layout, scope, mode, activeHtml, zoom])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || fitted.current) return
+    const box = pageBox(layout)
+    const pageWidthPx = (box.widthMm / 25.4) * 96
+    const next = Math.min(1, Math.max(0.55, Number(((canvas.clientWidth - 72) / pageWidthPx).toFixed(2))))
+    fitted.current = true
+    if (Math.abs(next - zoom) > 0.02) onZoom(next)
+  }, [layout, onZoom, zoom])
+
+  function trackPage() {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const sheets = [...canvas.querySelectorAll<HTMLElement>("[data-proposal-page], [data-auto-page-break]")]
+    if (sheets.length === 0) {
+      setCurrentPage(1)
+      return
+    }
+    const top = canvas.getBoundingClientRect().top + 24
+    let page = 1
+    for (const sheet of canvas.querySelectorAll<HTMLElement>("[data-proposal-page]")) {
+      if (sheet.getBoundingClientRect().top <= top + 40) page = Number(sheet.dataset.proposalPage || page)
+    }
+    if (!canvas.querySelector("[data-proposal-page]")) {
+      const breaks = [...canvas.querySelectorAll("[data-auto-page-break]")]
+      page = 1 + breaks.filter((node) => node.getBoundingClientRect().top < top).length
+    }
+    setCurrentPage(page)
+  }
 
   function activeEditor() {
     return editors.current[activeId] ?? null
@@ -132,7 +178,9 @@ export function ProposalWord({
   function commit(id = activeId) {
     const editor = editors.current[id]
     if (!editor) return
-    onSections({ ...sections, [id]: sanitizeHtml(editor.innerHTML) })
+    const clone = editor.cloneNode(true) as HTMLElement
+    clone.querySelectorAll("[data-auto-page-break]").forEach((node) => node.remove())
+    onSections({ ...sections, [id]: sanitizeHtml(clone.innerHTML) })
   }
 
   function command(name: string, value?: string) {
@@ -265,7 +313,7 @@ export function ProposalWord({
   const sheetClass = cn("proposal-sheet w-full min-w-0 bg-white text-neutral-900 shadow-md", sheetMax, `proposal-theme-${layout.theme}`)
 
   return (
-    <div className="flex h-full min-h-[70vh] min-w-0 flex-col overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[#d8dde6] bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#185abd] px-3 py-2 text-white">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-6 place-items-center rounded bg-white text-xs font-bold text-[#185abd]">W</span>
@@ -543,8 +591,8 @@ export function ProposalWord({
           void insertImageFiles([...event.dataTransfer.files])
         }}
       >
-        {mode !== "previsualizar" ? (
-          <WordFrame layout={layout}>
+        {mode !== "previsualizar" && scope === "documento" ? (
+          <WordFrame layout={layout} canvasRef={canvasRef} onScroll={trackPage}>
             <article
               ref={sheetRef}
               data-proposal-sheet="edit"
@@ -604,33 +652,28 @@ export function ProposalWord({
             </article>
           </WordFrame>
         ) : null}
-        {mode !== "editar" ? (
-          <WordFrame layout={layout}>
-            <article data-proposal-sheet="preview" className={sheetClass} style={{ minHeight: sheetMin, transform: `scale(${zoom})`, transformOrigin: "top center" }}>
-              {layout.headerFooter ? <Letterhead header={header} marginClass={marginClass} /> : null}
-              <div className={cn("proposal-sheet-body py-4", marginClass)}>
-                {visible.map((document) => (
-                  <section key={document.id} className="mb-5">
-                    <h3 className="font-serif text-lg font-semibold">{documents.findIndex((item) => item.id === document.id) + 1}. {document.title}</h3>
-                    <div dangerouslySetInnerHTML={{ __html: sectionHtml(sections[document.id]) }} />
-                  </section>
-                ))}
-              </div>
-              {layout.headerFooter ? <p className="pb-6 text-center text-xs text-neutral-500">Página 1 de {pages}</p> : null}
-            </article>
+        {mode !== "editar" || scope === "proposta" ? (
+          <WordFrame layout={layout} canvasRef={canvasRef} onScroll={trackPage}>
+            <ProposalPagedSheets
+              header={header}
+              layout={layout}
+              zoom={zoom}
+              sections={visible.map((document) => ({ id: document.id, title: document.title, html: sections[document.id] ?? "" }))}
+              onPageCount={setPages}
+            />
           </WordFrame>
         ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d8dde6] bg-[#f3f4f6] px-3 py-1.5 text-xs text-neutral-600">
-        <p>Página 1 de {pages} · {words} palavras · Português (Portugal)</p>
+        <p>Página {currentPage} de {pages} · {words} palavras · Português (Portugal)</p>
         <div className="flex items-center gap-2">
           {canEdit ? <button type="button" onClick={onSave}>Guardar versão</button> : null}
           <button type="button" onClick={() => onMode("editar")}>Editar</button>
           <button type="button" onClick={() => onMode("previsualizar")}>Pré-visualizar</button>
           <button type="button" onClick={() => onMode("lado")}>Lado a lado</button>
-          <button type="button" onClick={() => onZoom(Math.max(0.5, Number((zoom - 0.1).toFixed(2))))}>−</button>
-          <input type="range" min={0.5} max={1.5} step={0.05} value={zoom} onChange={(event) => onZoom(Number(event.target.value))} />
+          <button type="button" onClick={() => onZoom(Math.max(0.35, Number((zoom - 0.1).toFixed(2))))}>−</button>
+          <input type="range" min={0.35} max={1.5} step={0.05} value={zoom} onChange={(event) => onZoom(Number(event.target.value))} />
           <button type="button" onClick={() => onZoom(Math.min(1.5, Number((zoom + 0.1).toFixed(2))))}>+</button>
           <span>{Math.round(zoom * 100)}%</span>
         </div>
@@ -639,13 +682,23 @@ export function ProposalWord({
   )
 }
 
-function WordFrame({ layout, children }: { layout: ProposalLayout; children: ReactNode }) {
+function WordFrame({
+  layout,
+  children,
+  canvasRef,
+  onScroll,
+}: {
+  layout: ProposalLayout
+  children: ReactNode
+  canvasRef: React.RefObject<HTMLDivElement | null>
+  onScroll: () => void
+}) {
   const widthCm = layout.orientation === "horizontal" ? 29 : 21
   const heightCm = layout.orientation === "horizontal" ? 21 : 29
   const marginCm = layout.margins === "estreita" ? 1.2 : layout.margins === "larga" ? 2.8 : 2
   return (
     <div className="h-full min-h-0 min-w-0 overflow-hidden">
-      <div className="grid h-full min-h-[70vh] min-w-0 grid-cols-[0px_minmax(0,1fr)] grid-rows-[0px_minmax(0,1fr)] md:grid-cols-[20px_minmax(0,1fr)] md:grid-rows-[20px_minmax(0,1fr)]">
+      <div className="grid h-full min-h-0 min-w-0 grid-cols-[0px_minmax(0,1fr)] grid-rows-[0px_minmax(0,1fr)] md:grid-cols-[20px_minmax(0,1fr)] md:grid-rows-[20px_minmax(0,1fr)]">
         <div className="col-start-1 row-start-1 hidden place-items-center overflow-hidden border border-[#d8dde6] bg-[#f3f5f8] text-[10px] md:grid">L</div>
         <div className="relative col-start-2 row-start-1 hidden min-w-0 overflow-hidden border border-[#d8dde6] bg-[#f3f5f8] md:block" data-proposal-ruler="horizontal">
           <div className="absolute inset-y-0 left-0 bg-[#d9dee7]" style={{ width: `${(marginCm / widthCm) * 100}%` }} />
@@ -661,7 +714,7 @@ function WordFrame({ layout, children }: { layout: ProposalLayout; children: Rea
             {Array.from({ length: heightCm }, (_, index) => <span key={index}>{index + 1}</span>)}
           </div>
         </div>
-        <div className="col-start-2 row-start-2 min-h-0 min-w-0 overflow-auto bg-[#eef0f4] p-6" data-proposal-canvas="">
+        <div ref={canvasRef} onScroll={onScroll} className="col-start-2 row-start-2 min-h-0 min-w-0 overflow-auto bg-[#eef0f4] p-6" data-proposal-canvas="">
           <div className="flex min-w-0 justify-center">{children}</div>
         </div>
       </div>
