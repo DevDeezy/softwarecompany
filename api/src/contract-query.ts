@@ -128,5 +128,21 @@ export async function contractById(id: string) {
   const contract = withBaseUrl(row as { externalId: string });
   const sections = buildDetail(contract, "contract").sections;
   const location = await resolvePlace(placeFromRecord(contract, "contract")).catch(() => null);
-  return { ...contract, sections, location };
+  const announcement = typeof row.announcementNumber === "string" ? row.announcementNumber.trim() : "";
+  const linked = announcement
+    ? await pool.query<{ id: string; title: string }>(
+        `SELECT id::text, title FROM tenders
+          WHERE announcement_number = $1
+          ORDER BY publication_date DESC NULLS LAST
+          LIMIT 1`,
+        [announcement],
+      )
+    : null;
+  return {
+    ...contract,
+    sections,
+    location,
+    linkedTenderId: linked?.rows[0]?.id ?? null,
+    linkedTenderTitle: linked?.rows[0]?.title ?? null,
+  };
 }

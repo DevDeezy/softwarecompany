@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Bot, Paperclip, Send, Sparkles } from "lucide-react"
+import { AssistantLauncherButton } from "@/components/assistant/assistant-launcher-button"
 import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
@@ -44,6 +45,12 @@ const PROPOSAL_PROMPTS = [
   "Que riscos vês no texto da proposta?",
 ]
 
+const CONTRACT_PROMPTS = [
+  "Resume este contrato.",
+  "Compara o preço adjudicado com o preço base.",
+  "Que empresas participaram e ganharam?",
+]
+
 export function ContextChatDrawer({
   scope,
   id,
@@ -52,7 +59,7 @@ export function ContextChatDrawer({
   layout = "overlay",
   onCollapse,
 }: {
-  scope: "tender" | "proposal"
+  scope: "tender" | "proposal" | "contract"
   id: string
   canInsert?: boolean
   onInsert?: (text: string) => void
@@ -65,7 +72,11 @@ export function ContextChatDrawer({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const fileRef = useRef<HTMLInputElement>(null)
-  const base = scope === "tender" ? `/api/v1/tenders/${encodeURIComponent(id)}/chat` : `/api/v1/proposals/${encodeURIComponent(id)}/chat`
+  const base = scope === "tender"
+    ? `/api/v1/tenders/${encodeURIComponent(id)}/chat`
+    : scope === "contract"
+      ? `/api/v1/contracts/${encodeURIComponent(id)}/chat`
+      : `/api/v1/proposals/${encodeURIComponent(id)}/chat`
 
   async function reload() {
     const next = await chatRequest<ChatState>(base)
@@ -109,7 +120,7 @@ export function ContextChatDrawer({
     await reload()
   }
 
-  const prompts = scope === "tender" ? TENDER_PROMPTS : PROPOSAL_PROMPTS
+  const prompts = scope === "tender" ? TENDER_PROMPTS : scope === "contract" ? CONTRACT_PROMPTS : PROPOSAL_PROMPTS
 
   const panel = (
           <aside
@@ -171,7 +182,11 @@ export function ContextChatDrawer({
                     Carregar PDF ou texto
                   </Button>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">Largue aqui o caderno de encargos, o programa do concurso ou um ficheiro TXT, MD ou CSV.</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {scope === "contract"
+                    ? "Largue aqui um PDF do contrato ou um ficheiro TXT, MD ou CSV."
+                    : "Largue aqui o caderno de encargos, o programa do concurso ou um ficheiro TXT, MD ou CSV."}
+                </p>
                 <input
                   ref={fileRef}
                   type="file"
@@ -228,7 +243,7 @@ export function ContextChatDrawer({
                 <div className="flex gap-2">
                   <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"><Bot className="size-4" /></span>
                   <p className="rounded-2xl bg-[#eff6ff] px-3 py-2 text-sm text-[#0f172a]">
-                    Olá. Posso resumir este {scope === "tender" ? "concurso" : "proposta"}, cruzar o caderno de encargos com os dados da empresa e assinalar o que falta confirmar.
+                    Olá. Posso resumir {scope === "tender" ? "este concurso" : scope === "contract" ? "este contrato" : "esta proposta"}, cruzar os documentos com os dados da empresa e assinalar o que falta confirmar.
                   </p>
                 </div>
               ) : null}
@@ -283,7 +298,11 @@ export function ContextChatDrawer({
                 </button>
               </div>
               <p className="mt-2 text-[11px] text-[#64748b]">
-                {scope === "tender" ? "Pergunte sobre este concurso, peça análises, ou compare com outros." : "Pergunte sobre esta proposta, peça análises, ou compare com o concurso."}
+                {scope === "tender"
+                  ? "Pergunte sobre este concurso, peça análises, ou compare com outros."
+                  : scope === "contract"
+                    ? "Pergunte sobre este contrato, o preço adjudicado, ou as empresas envolvidas."
+                    : "Pergunte sobre esta proposta, peça análises, ou compare com o concurso."}
               </p>
             </form>
           </aside>
@@ -293,9 +312,16 @@ export function ContextChatDrawer({
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Assistente IA
-      </Button>
+      <span className="hidden lg:inline-flex">
+        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          Assistente IA
+        </Button>
+      </span>
+      {!open ? (
+        <span className="lg:hidden">
+          <AssistantLauncherButton onClick={() => setOpen(true)} />
+        </span>
+      ) : null}
       {open ? (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={() => setOpen(false)}>
           {panel}

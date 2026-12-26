@@ -2,11 +2,13 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { canReadProposals, requireUser } from "./auth.js";
 import {
+  assembleContractContext,
   assembleProposalContext,
   assembleTenderContext,
   completeChat,
   decodeUpload,
   extractUpload,
+  resolveContractId,
   resolveProvider,
   resolveTenderId,
   SYSTEM_PROMPT,
@@ -24,11 +26,17 @@ const uploadBody = z.object({
   dataBase64: z.string().min(1),
 });
 
-type Scope = { scopeType: "tender" | "proposal"; scopeId: string };
+type Scope = { scopeType: "tender" | "proposal" | "contract"; scopeId: string };
 
 export function registerAssistantRoutes(app: FastifyInstance) {
   app.get("/api/v1/tenders/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await tenderScope((request.params as { id: string }).id, reply);
+    if (!scope) return;
+    return chatState(request.authUser!.companyId, scope);
+  });
+
+  app.get("/api/v1/contracts/:id/chat", { preHandler: requireUser }, async (request, reply) => {
+    const scope = await contractScope((request.params as { id: string }).id, reply);
     if (!scope) return;
     return chatState(request.authUser!.companyId, scope);
   });
@@ -45,6 +53,12 @@ export function registerAssistantRoutes(app: FastifyInstance) {
     return answer(request.authUser!.companyId, scope, request.body, reply);
   });
 
+  app.post("/api/v1/contracts/:id/chat", { preHandler: requireUser }, async (request, reply) => {
+    const scope = await contractScope((request.params as { id: string }).id, reply);
+    if (!scope) return;
+    return answer(request.authUser!.companyId, scope, request.body, reply);
+  });
+
   app.post("/api/v1/proposals/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await proposalScope(request.authUser!, (request.params as { id: string }).id, reply);
     if (!scope) return;
@@ -53,6 +67,13 @@ export function registerAssistantRoutes(app: FastifyInstance) {
 
   app.delete("/api/v1/tenders/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await tenderScope((request.params as { id: string }).id, reply);
+    if (!scope) return;
+    await clearHistory(request.authUser!.companyId, scope);
+    return reply.code(204).send();
+  });
+
+  app.delete("/api/v1/contracts/:id/chat", { preHandler: requireUser }, async (request, reply) => {
+    const scope = await contractScope((request.params as { id: string }).id, reply);
     if (!scope) return;
     await clearHistory(request.authUser!.companyId, scope);
     return reply.code(204).send();
@@ -71,6 +92,12 @@ export function registerAssistantRoutes(app: FastifyInstance) {
     return storeDocument(request.authUser!.companyId, scope, request.body, reply);
   });
 
+  app.post("/api/v1/contracts/:id/chat/documents", { preHandler: requireUser }, async (request, reply) => {
+    const scope = await contractScope((request.params as { id: string }).id, reply);
+    if (!scope) return;
+    return storeDocument(request.authUser!.companyId, scope, request.body, reply);
+  });
+
   app.post("/api/v1/proposals/:id/chat/documents", { preHandler: requireUser }, async (request, reply) => {
     const scope = await proposalScope(request.authUser!, (request.params as { id: string }).id, reply);
     if (!scope) return;
@@ -79,6 +106,12 @@ export function registerAssistantRoutes(app: FastifyInstance) {
 
   app.delete("/api/v1/tenders/:id/chat/documents/:docId", { preHandler: requireUser }, async (request, reply) => {
     const scope = await tenderScope((request.params as { id: string }).id, reply);
+    if (!scope) return;
+    return removeDocument(request.authUser!.companyId, scope, (request.params as { docId: string }).docId, reply);
+  });
+
+  app.delete("/api/v1/contracts/:id/chat/documents/:docId", { preHandler: requireUser }, async (request, reply) => {
+    const scope = await contractScope((request.params as { id: string }).id, reply);
     if (!scope) return;
     return removeDocument(request.authUser!.companyId, scope, (request.params as { docId: string }).docId, reply);
   });
@@ -97,6 +130,15 @@ async function tenderScope(id: string, reply: FastifyReply): Promise<Scope | nul
     return null;
   }
   return { scopeType: "tender", scopeId: tenderId };
+}
+
+async function contractScope(id: string, reply: FastifyReply): Promise<Scope | null> {
+  const contractId = await resolveContractId(id);
+  if (!contractId) {
+    reply.code(404).send({ error: "not_found", message: "Contrato desconhecido." });
+    return null;
+  }
+  return { scopeType: "contract", scopeId: contractId };
 }
 
 async function proposalScope(user: AuthUser, id: string, reply: FastifyReply): Promise<Scope | null> {
@@ -151,7 +193,9 @@ async function answer(companyId: string, scope: Scope, body: unknown, reply: Fas
   }
   const assembled = scope.scopeType === "tender"
     ? await assembleTenderContext(companyId, scope.scopeId)
-    : await assembleProposalContext(companyId, scope.scopeId);
+    : scope.scopeType === "contract"
+      ? await assembleContractContext(companyId, scope.scopeId)
+      : await assembleProposalContext(companyId, scope.scopeId);
   if (!assembled) return reply.code(404).send({ error: "not_found", message: "Contexto indisponível." });
 
   const userMessage = await insertMessage(companyId, scope, "user", parsed.data.message, null, null);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assembleContractContext,
   assembleTenderContext,
   completeChat,
   extractUpload,
@@ -49,6 +50,23 @@ test("the model call uses the provider http api and does not invent a reply", as
   );
   assert.equal(reply, "O preço base está no campo Preço base.");
   assert.equal(calls[0], "https://api.openai.com/v1/chat/completions");
+});
+
+test("contract context includes the stored object, prices, and winners when the database is available", async (t) => {
+  const { pool } = await import("./db.js");
+  const contract = await pool.query<{ id: string; object: string | null; winnerNames: string | null }>(
+    `SELECT id::text, object, winner_names AS "winnerNames" FROM contracts ORDER BY publication_date DESC NULLS LAST LIMIT 1`,
+  ).catch(() => null);
+  if (!contract?.rows[0]) {
+    t.skip("Sem contratos na base local");
+    return;
+  }
+  const company = await pool.query<{ id: string }>(`SELECT id::text FROM companies LIMIT 1`);
+  const assembled = await assembleContractContext(company.rows[0].id, contract.rows[0].id);
+  assert.ok(assembled?.context.includes(contract.rows[0].object ?? ""));
+  assert.match(assembled?.context ?? "", /Preço contratual:/);
+  assert.match(assembled?.context ?? "", /Adjudicatários:/);
+  if (contract.rows[0].winnerNames) assert.ok(assembled?.context.includes(contract.rows[0].winnerNames));
 });
 
 test("tender context includes the stored tender title when the database is available", async (t) => {

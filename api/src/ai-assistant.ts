@@ -29,7 +29,7 @@ const CONTEXT_CHAR_LIMIT = 70_000;
 export const SYSTEM_PROMPT = [
   "És um assistente especialista em Contratação Pública portuguesa (CCP) para empresas de construção.",
   "Responde em português europeu.",
-  "Baseia cada resposta estritamente no contexto do concurso, da proposta e dos documentos carregados.",
+  "Baseia cada resposta estritamente no contexto do concurso, do contrato, da proposta e dos documentos carregados.",
   "Cita o campo, a secção ou o nome do ficheiro de onde tiraste cada facto.",
   "Não inventes cláusulas, preços, prazos, habilitações nem requisitos que não estejam no contexto.",
   "Se o contexto não chegar para responder, diz isso claramente e indica o que falta.",
@@ -279,6 +279,43 @@ export async function assembleTenderContext(companyId: string, tenderId: string)
   return { tenderId: resolvedId, context: clip(blocks.filter(Boolean).join("\n\n"), CONTEXT_CHAR_LIMIT) };
 }
 
+export async function resolveContractId(id: string) {
+  const found = await pool.query<{ id: string }>(
+    `SELECT id::text FROM contracts WHERE id::text = $1 OR external_id = $1`,
+    [id],
+  );
+  return found.rows[0]?.id ?? null;
+}
+
+export async function assembleContractContext(companyId: string, contractId: string) {
+  const result = await pool.query<Record<string, unknown>>(
+    `SELECT id::text, source, external_id AS "externalId", object, procedure_type AS "procedureType",
+            contract_types AS "contractTypes", cpv_codes AS "cpvCodes", cpv_labels AS "cpvLabels",
+            authority_name AS "authorityName", authority_nif AS "authorityNif",
+            winner_names AS "winnerNames", winner_nifs AS "winnerNifs", winners,
+            price, base_price AS "basePrice", signing_date::text AS "signingDate",
+            publication_date::text AS "publicationDate", execution_days AS "executionDays",
+            execution_place AS "executionPlace", announcement_number AS "announcementNumber",
+            source_url AS "sourceUrl", raw
+       FROM contracts
+      WHERE id::text = $1 OR external_id = $1`,
+    [contractId],
+  );
+  const contract = result.rows[0];
+  if (!contract) return null;
+  const resolvedId = String(contract.id);
+  const [company, documents] = await Promise.all([
+    loadCompanyContext(companyId),
+    loadDocuments(companyId, "contract", resolvedId),
+  ]);
+  const blocks = [
+    contractBlock(contract),
+    company,
+    documentsBlock(documents, "Documentos carregados no contrato"),
+  ];
+  return { contractId: resolvedId, context: clip(blocks.filter(Boolean).join("\n\n"), CONTEXT_CHAR_LIMIT) };
+}
+
 export async function assembleProposalContext(companyId: string, proposalId: string) {
   const proposal = await pool.query<{
     id: string;
@@ -436,7 +473,45 @@ function insightsBlock(insights: Awaited<ReturnType<typeof tenderInsights>>) {
   ].filter(Boolean).join("\n");
 }
 
-async function loadDocuments(companyId: string, scopeType: "tender" | "proposal", scopeId: string) {
+function contractBlock(contract: Record<string, unknown>) {
+  const base = Number(contract.basePrice);
+  const price = Number(contract.price);
+  const discount = Number.isFinite(base) && base > 0 && Number.isFinite(price)
+    ? `${(((base - price) / base) * 100).toFixed(1)}%`
+    : "";
+  const winners = Array.isArray(contract.winners)
+    ? contract.winners.map((item) => {
+        const row = item as { name?: string; nif?: string };
+        return [row.name, row.nif ? `NIF ${row.nif}` : ""].filter(Boolean).join(" · ");
+      }).filter(Boolean).join("; ")
+    : text(contract.winnerNames);
+  const raw = contract.raw && typeof contract.raw === "object" ? JSON.stringify(contract.raw).slice(0, 8_000) : "";
+  return [
+    "Contrato",
+    `Objeto: ${text(contract.object)}`,
+    `Procedimento: ${text(contract.procedureType)}`,
+    `Tipo de contrato: ${Array.isArray(contract.contractTypes) ? contract.contractTypes.join(", ") : text(contract.contractTypes)}`,
+    `ID BASE: ${text(contract.externalId)}`,
+    `Anúncio associado: ${text(contract.announcementNumber)}`,
+    `Entidade adjudicante: ${text(contract.authorityName)}`,
+    `NIF da entidade: ${text(contract.authorityNif)}`,
+    `Adjudicatários: ${winners || text(contract.winnerNames)}`,
+    `NIF dos adjudicatários: ${Array.isArray(contract.winnerNifs) ? contract.winnerNifs.join(", ") : ""}`,
+    `Preço base: ${text(contract.basePrice)}`,
+    `Preço contratual: ${text(contract.price)}`,
+    discount ? `Desvio face ao preço base: ${discount}` : "",
+    `Data de celebração: ${text(contract.signingDate)}`,
+    `Data de publicação: ${text(contract.publicationDate)}`,
+    `Prazo de execução (dias): ${text(contract.executionDays)}`,
+    `Local de execução: ${text(contract.executionPlace)}`,
+    `CPV: ${Array.isArray(contract.cpvCodes) ? contract.cpvCodes.join(", ") : ""} ${Array.isArray(contract.cpvLabels) ? contract.cpvLabels.join("; ") : ""}`,
+    `Fonte: ${text(contract.source)}`,
+    `URL: ${text(contract.sourceUrl)}`,
+    raw ? `Campos originais: ${raw}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+async function loadDocuments(companyId: string, scopeType: "tender" | "proposal" | "contract", scopeId: string) {
   const result = await pool.query<{ filename: string; extractedText: string; pageCount: number | null }>(
     `SELECT filename, extracted_text AS "extractedText", page_count AS "pageCount"
        FROM assistant_documents

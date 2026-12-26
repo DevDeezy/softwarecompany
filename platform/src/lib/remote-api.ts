@@ -293,6 +293,9 @@ export type RemoteContract = {
   cpvLabels?: string[]
   winners?: { name?: string | null; nif?: string | null }[]
   raw?: unknown
+  location?: unknown
+  linkedTenderId?: string | null
+  linkedTenderTitle?: string | null
   sections?: { id: string; title: string; fields: { label: string; value: string; href?: string }[]; wide?: boolean }[]
 }
 

@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner"
 import { RelatedContracts } from "@/components/contracts/related-contracts"
 import { TenderInsightsCard } from "@/components/tenders/tender-insights"
-import { ContextChatDrawer } from "@/components/assistant/context-chat-drawer"
+import { DetailAssistant, useDetailAssistantOpen } from "@/components/assistant/assistant-launcher"
 import { Button } from "@/components/ui/button"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { UpgradeNote } from "@/components/common"
@@ -80,7 +80,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
   const id = text(record.id)
   const location = readLocation(record.location)
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("resumo")
-  const [assistantOpen, setAssistantOpen] = useState(true)
+  const [assistantOpen, setAssistantOpen] = useDetailAssistantOpen()
   const [saved, setSaved] = useState(false)
   const [proposals, setProposals] = useState<{ id: string; title: string; status: string }[]>([])
   const [uploads, setUploads] = useState<{ id: string; filename: string; pageCount: number | null; charCount: number }[]>([])
@@ -141,7 +141,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-start">
+    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
       <div className="min-w-0 flex-1">
         <BackLink fallback="/concursos" className="text-sm text-[#2563eb] hover:underline">
           ← Voltar aos concursos
@@ -183,9 +183,6 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
             ) : (
               <UpgradeNote minPlan="plus">O gerador de propostas abre a partir do plano Plus.</UpgradeNote>
             )}
-            <span className="xl:hidden">
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => setAssistantOpen(true)}>Assistente IA</Button>
-            </span>
           </div>
         </div>
 
@@ -324,25 +321,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
         </div>
       </div>
 
-      {id && assistantOpen ? (
-        <aside className="hidden w-[350px] shrink-0 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] xl:block xl:sticky xl:top-20 xl:h-[calc(100vh-6.5rem)]">
-          <ContextChatDrawer scope="tender" id={id} layout="docked" onCollapse={() => setAssistantOpen(false)} />
-        </aside>
-      ) : null}
-      {id && !assistantOpen ? (
-        <button type="button" className="fixed right-4 bottom-4 z-40 hidden rounded-full bg-[#2563eb] px-4 py-2 text-sm text-white xl:inline-flex" onClick={() => setAssistantOpen(true)}>
-          Assistente IA
-        </button>
-      ) : null}
-      {id && assistantOpen ? (
-        <div className="xl:hidden">
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={() => setAssistantOpen(false)}>
-            <div className="h-full w-full max-w-md bg-white" onClick={(event) => event.stopPropagation()}>
-              <ContextChatDrawer scope="tender" id={id} layout="docked" onCollapse={() => setAssistantOpen(false)} />
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {id ? <DetailAssistant scope="tender" id={id} open={assistantOpen} onOpenChange={setAssistantOpen} /> : null}
     </div>
   )
 }

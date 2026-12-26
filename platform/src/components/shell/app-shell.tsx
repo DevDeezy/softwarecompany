@@ -236,26 +236,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#e2e8f0] bg-white px-4 md:px-6">
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger render={<Button variant="outline" size="icon" className="md:hidden" />} aria-label="Abrir navegação">
-              <Menu />
-            </SheetTrigger>
-            <SheetContent side="left" className="w-72 border-sidebar-border bg-[#0f172a] p-0 text-slate-200">
-              <div className="px-3 py-5">{brand}</div>
-              <div className="flex h-full flex-col">
-                <div className="px-3">
-                  <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} locked={locked} unread={unread} />
+        <header className="sticky top-0 z-30 grid h-16 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-[#e2e8f0] bg-white px-4 md:grid-cols-[1fr_minmax(0,32rem)_1fr] md:px-6">
+          <div className="justify-self-start">
+            <Sheet open={open} onOpenChange={setOpen}>
+              <SheetTrigger render={<Button variant="outline" size="icon" className="md:hidden" />} aria-label="Abrir navegação">
+                <Menu />
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 border-sidebar-border bg-[#0f172a] p-0 text-slate-200">
+                <div className="px-3 py-5">{brand}</div>
+                <div className="flex h-full flex-col">
+                  <div className="px-3">
+                    <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} locked={locked} unread={unread} />
+                  </div>
+                  <div className="mt-auto pb-4">
+                    <AiCard onNavigate={() => setOpen(false)} />
+                    <div className="px-2">{userMenu}</div>
+                  </div>
                 </div>
-                <div className="mt-auto pb-4">
-                  <AiCard onNavigate={() => setOpen(false)} />
-                  <div className="px-2">{userMenu}</div>
-                </div>
-              </div>
-            </SheetContent>
-          </Sheet>
+              </SheetContent>
+            </Sheet>
+          </div>
 
-          <form onSubmit={search} className="relative min-w-0 flex-1 max-w-xl">
+          <form onSubmit={search} className="relative w-full min-w-0 justify-self-center">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#64748b]" />
             <input
               value={query}
@@ -266,13 +268,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           </form>
 
-          <Link href="/alertas" className="relative grid size-10 place-items-center rounded-full border border-[#e2e8f0] text-[#0f172a]" aria-label="Alertas">
-            <Bell className="size-4" />
-            {unread > 0 ? <span className="absolute top-2 right-2 size-2 rounded-full bg-red-500" /> : null}
-          </Link>
-          <span className="grid size-9 place-items-center rounded-full bg-[#0f172a] text-sm font-semibold text-white" title={user.name}>
-            {initial}
-          </span>
+          <div className="flex items-center gap-2 justify-self-end">
+            <Link href="/alertas" className="relative grid size-10 place-items-center rounded-full border border-[#e2e8f0] text-[#0f172a]" aria-label="Alertas">
+              <Bell className="size-4" />
+              {unread > 0 ? <span className="absolute top-2 right-2 size-2 rounded-full bg-red-500" /> : null}
+            </Link>
+            <span className="grid size-9 place-items-center rounded-full bg-[#0f172a] text-sm font-semibold text-white" title={user.name}>
+              {initial}
+            </span>
+          </div>
         </header>
         <main className="min-w-0 flex-1 px-4 py-5 md:px-6 md:py-6">{children}</main>
       </div>

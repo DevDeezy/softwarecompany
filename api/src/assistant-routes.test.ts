@@ -70,4 +70,39 @@ test("assistant endpoints persist uploads and history, and refuse chat when no p
   assert.equal(cleared.status, 204);
   const removed = await fetch(`${base}/api/v1/tenders/${tenderId}/chat/documents/${created.document.id}`, { method: "DELETE", headers: auth });
   assert.equal(removed.status, 204);
+
+  const contracts = await fetch(`${base}/api/v1/contracts?limit=1`, { headers });
+  const contractPage = await contracts.json() as { data: { id: string }[] };
+  const contractId = contractPage.data[0]?.id;
+  assert.ok(contractId);
+
+  const contractStatus = await fetch(`${base}/api/v1/contracts/${contractId}/chat`, { headers });
+  assert.equal(contractStatus.status, 200);
+  const contractState = await contractStatus.json() as { configured: boolean };
+
+  const contractUpload = await fetch(`${base}/api/v1/contracts/${contractId}/chat/documents`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      filename: "contrato.txt",
+      mimeType: "text/plain",
+      dataBase64: Buffer.from("Contrato: preço contratual confirmado no texto.", "utf8").toString("base64"),
+    }),
+  });
+  assert.equal(contractUpload.status, 201);
+  const contractDoc = await contractUpload.json() as { document: { id: string } };
+
+  if (!contractState.configured) {
+    const chat = await fetch(`${base}/api/v1/contracts/${contractId}/chat`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ message: "Resume este contrato." }),
+    });
+    assert.equal(chat.status, 503);
+  }
+
+  const contractCleared = await fetch(`${base}/api/v1/contracts/${contractId}/chat`, { method: "DELETE", headers: auth });
+  assert.equal(contractCleared.status, 204);
+  const contractRemoved = await fetch(`${base}/api/v1/contracts/${contractId}/chat/documents/${contractDoc.document.id}`, { method: "DELETE", headers: auth });
+  assert.equal(contractRemoved.status, 204);
 });
