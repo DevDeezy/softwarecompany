@@ -2,6 +2,9 @@
 
 import Link from "next/link"
 import { RelatedContracts } from "@/components/contracts/related-contracts"
+import { TenderInsightsCard } from "@/components/tenders/tender-insights"
+import { Button } from "@/components/ui/button"
+import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { DetailView } from "@/components/records/detail-view"
 import { buttonVariants } from "@/components/ui/button"
 import { UpgradeNote } from "@/components/common"
@@ -71,6 +74,24 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
       sections={sections}
       location={readLocation(record.location)}
     >
+      {text(record.deadline) ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 w-fit"
+          onClick={() => downloadDeadlineIcs({
+            uid: id || announcement || title,
+            title,
+            reference: announcement,
+            authority: entity,
+            deadline: text(record.deadline),
+            deadlineTime: text(record.deadline_time ?? record.deadlineTime) || null,
+          })}
+        >
+          Adicionar ao calendário (.ics)
+        </Button>
+      ) : null}
+      {id ? <TenderInsightsCard tenderId={id} /> : null}
       {summary && summary !== text(record.object) ? (
         <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
           <h2 className="font-medium">Resumo</h2>

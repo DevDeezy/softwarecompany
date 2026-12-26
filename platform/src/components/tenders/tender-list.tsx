@@ -42,6 +42,17 @@ const PAGE_SIZE = 25
 
 const numberFormat = new Intl.NumberFormat("pt-PT")
 
+function FitBadge({ tender }: { tender: Tender }) {
+  const fit = tender.alvaraFit
+  if (!fit) return <span className="text-xs text-muted-foreground">Sem avaliação</span>
+  const tone = fit.status === "compativel" ? "success" : fit.status === "em-falta" ? "warning" : "neutral"
+  return (
+    <span title={fit.detail}>
+      <StatusPill tone={tone}>{fit.label}</StatusPill>
+    </span>
+  )
+}
+
 function statusParam(status: string): "open" | "closed" | "all" {
   if (status === "encerrados") return "closed"
   if (status === "todos") return "all"
@@ -126,6 +137,7 @@ export function TenderList() {
     filters.deadlineUntil,
     filters.status,
     filters.sort,
+    filters.coveredOnly,
   ])
 
   useEffect(() => {
@@ -151,6 +163,7 @@ export function TenderList() {
       maxValue: filters.maxValue || undefined,
       status: statusParam(filters.status),
       sort: sortParam(filters.sort),
+      compatibleOnly: filters.coveredOnly || undefined,
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
     })
@@ -314,6 +327,14 @@ export function TenderList() {
               { value: "todos", label: "Todos" },
             ]}
           />
+          <label className="flex items-center gap-2 self-end pb-1 text-sm">
+            <input
+              type="checkbox"
+              checked={filters.coveredOnly}
+              onChange={(event) => patch({ coveredOnly: event.target.checked })}
+            />
+            Apenas compatíveis com o meu alvará
+          </label>
           <FieldSelect
             label="Ordenar"
             value={filters.sort}
@@ -372,6 +393,7 @@ export function TenderList() {
                     <TableHead>Procedimento</TableHead>
                     <TableHead>Distrito</TableHead>
                     <TableHead>Alvará</TableHead>
+                    <TableHead>Adequação</TableHead>
                     <TableHead className="text-right">Preço base</TableHead>
                     <TableHead>Prazo</TableHead>
                     <TableHead>Estado</TableHead>
@@ -394,6 +416,9 @@ export function TenderList() {
                         <TableCell>{tender.distrito || "—"}</TableCell>
                         <TableCell className="whitespace-normal">
                           {tender.subcategoryId ? habilitacao(tender.subcategoryId, tender.alvaraClass || 1).short : "Não indicado"}
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          <FitBadge tender={tender} />
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {tender.estimatedValue ? formatEUR(tender.estimatedValue) : "—"}
@@ -427,6 +452,7 @@ export function TenderList() {
                     <span className="font-medium">{tender.title}</span>
                     <StatusPill tone={toneForTender(status)}>{TENDER_STATUS_LABEL[status]}</StatusPill>
                   </span>
+                  <span className="mt-2 block"><FitBadge tender={tender} /></span>
                   <span className="mt-1 block text-xs text-muted-foreground">
                     {tender.entity}
                     {tender.distrito ? ` · ${tender.distrito}` : ""}
@@ -512,7 +538,8 @@ function filtersAreActive(filters: TenderFilters, q: string, cpvCodes: string[],
       filters.minValue ||
       filters.maxValue ||
       filters.deadlineUntil ||
-      filters.status !== DEFAULT_FILTERS.status,
+      filters.status !== DEFAULT_FILTERS.status ||
+      filters.coveredOnly,
   )
 }
 

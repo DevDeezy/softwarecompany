@@ -10,6 +10,7 @@ export type ProposalPdfInput = {
   authority: string
   municipality?: string
   documents: { title: string; html: string }[]
+  annexes?: { name: string; typeLabel: string; validityLabel: string; expiresAt: string | null }[]
   layout?: ProposalLayout
 }
 
@@ -111,6 +112,25 @@ export async function downloadProposalPdf(input: ProposalPdfInput, filename: str
       headingColor,
     })
     cursor.y += 4
+  }
+
+  if (input.annexes && input.annexes.length > 0) {
+    ensure(16)
+    doc.setTextColor(...headingColor)
+    doc.setFont("times", "bold")
+    doc.setFontSize(13)
+    doc.text("Anexos do Cofre", margin, cursor.y)
+    cursor.y += 8
+    doc.setTextColor(40, 40, 40)
+    doc.setFont("times", "normal")
+    doc.setFontSize(10)
+    for (const annex of input.annexes) {
+      const line = `${annex.name} · ${annex.typeLabel} · ${annex.validityLabel}${annex.expiresAt ? ` · validade ${annex.expiresAt}` : ""}`
+      const wrapped = doc.splitTextToSize(line, contentWidth) as string[]
+      ensure(wrapped.length * 5)
+      doc.text(wrapped, margin, cursor.y)
+      cursor.y += wrapped.length * 5
+    }
   }
 
   footer()

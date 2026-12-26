@@ -8,7 +8,7 @@ export const TENDER_STATUS_LABEL: Record<TenderStatus, string> = {
 
 export const DOC_TONE_LABEL: Record<DocTone, string> = {
   valido: "Válido",
-  "a-expirar": "A expirar",
+  "a-expirar": "A expirar em breve",
   expirado: "Expirado",
   "em-falta": "Em falta",
   pedido: "Pedido enviado",

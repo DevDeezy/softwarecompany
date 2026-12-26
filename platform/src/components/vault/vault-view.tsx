@@ -23,6 +23,7 @@ import {
   createSubcontractor,
   createVaultDocument,
   deleteVaultDocument,
+  downloadVaultDocument,
   fetchSubcontractors,
   fetchVaultDocuments,
   isRemoteEnabled,
@@ -41,14 +42,14 @@ const FILTERS: { id: "todos" | DocTone; label: string }[] = [
   { id: "expirado", label: "Expirados" },
 ]
 
-const GROUP_LABEL: Record<string, string> = {
-  alvara: "Alvará",
-  seguros: "Seguros",
-  fiscal: "Fiscal",
-  qualidade: "Qualidade",
-  seguranca: "Segurança",
-  outro: "Outro",
-}
+const TYPE_OPTIONS = [
+  { value: "financas", label: "Certidão Finanças" },
+  { value: "seguranca-social", label: "Segurança Social" },
+  { value: "registo-criminal", label: "Registo Criminal" },
+  { value: "alvara-impic", label: "Alvará IMPIC" },
+  { value: "seguro", label: "Seguro" },
+  { value: "outro", label: "Outro" },
+]
 
 export function VaultView() {
   const { can, user } = useWorkspace()
@@ -128,12 +129,19 @@ export function VaultView() {
         <Count label="A expirar em 30 dias" value={counts["a-expirar"]} />
         <Count label="Expirados" value={counts.expirado} />
       </section>
+      {counts["a-expirar"] + counts.expirado > 0 ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {counts.expirado > 0 ? `${counts.expirado} documento${counts.expirado === 1 ? "" : "s"} expirado${counts.expirado === 1 ? "" : "s"}. ` : ""}
+          {counts["a-expirar"] > 0 ? `${counts["a-expirar"]} a expirar em breve.` : ""}
+          {" "}O alerta fica na caixa de Alertas enquanto a validade não for atualizada.
+        </p>
+      ) : null}
 
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          createVaultDocument({ name, group, expiresAt: expiresAt || undefined, indefinite: !expiresAt })
+          createVaultDocument({ name, docType: group, expiresAt: expiresAt || undefined, indefinite: !expiresAt })
             .then(() => {
               setName("")
               setExpiresAt("")
@@ -144,7 +152,9 @@ export function VaultView() {
         }}
       >
         <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome do documento" required className="h-9 max-w-xs" />
-        <Input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="alvara, seguros, fiscal, qualidade, seguranca, outro" className="h-9 max-w-xs" />
+        <select value={group} onChange={(event) => setGroup(event.target.value)} className="h-9 rounded-md border bg-card px-2 text-sm" aria-label="Tipo de documento">
+          {TYPE_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
         <Input value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} type="date" className="h-9 w-40" />
         <Button type="submit" variant="outline">Adicionar documento</Button>
       </form>
@@ -164,7 +174,7 @@ export function VaultView() {
         {visible.map(({ document, tone }) => (
           <article key={document.id} className="grid gap-2 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10 sm:grid-cols-[minmax(0,1.4fr)_auto] sm:items-center">
             <div>
-              <p className="text-xs text-muted-foreground">{GROUP_LABEL[document.group] ?? document.group}</p>
+              <p className="text-xs text-muted-foreground">{document.typeLabel || TYPE_OPTIONS.find((item) => item.value === document.docType)?.label || document.group}</p>
               <h2 className="text-sm font-medium">{document.name}</h2>
               <p className="text-xs text-muted-foreground">
                 {document.issuer || "Sem emissor"}
@@ -173,7 +183,18 @@ export function VaultView() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <StatusPill tone={toneForDoc(tone)}>{DOC_TONE_LABEL[tone]}</StatusPill>
+              <StatusPill tone={toneForDoc(tone)}>{document.validityLabel || DOC_TONE_LABEL[tone]}</StatusPill>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  downloadVaultDocument(document.id, `${document.name}.txt`).catch((caught: unknown) => {
+                    toast.error(caught instanceof ApiError ? caught.message : "Não foi possível descarregar.")
+                  })
+                }}
+              >
+                Descarregar
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"

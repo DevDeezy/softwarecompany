@@ -4,6 +4,15 @@ import { z } from "zod";
 import { requireUser } from "./auth.js";
 import { pool, type AuthUser } from "./db.js";
 import { hashPassword } from "./passwords.js";
+import {
+  VAULT_TYPE_GROUP,
+  VAULT_TYPE_LABEL,
+  VAULT_TYPES,
+  VAULT_VALIDITY_LABEL,
+  isVaultType,
+  vaultValidity,
+  type VaultType,
+} from "./vault-status.js";
 
 const GROUPS = ["alvara", "seguros", "fiscal", "qualidade", "seguranca", "outro"] as const;
 
@@ -363,17 +372,20 @@ export function registerWorkspaceRoutes(app: FastifyInstance) {
     }
     const parsed = documentBody.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Documento inválido." });
+    const docType: VaultType = parsed.data.docType ?? typeFromGroup(parsed.data.group);
+    const group = parsed.data.group ?? VAULT_TYPE_GROUP[docType];
     const created = await pool.query(
       `INSERT INTO vault_documents (
-         company_id, name, issuer, reference, doc_group, issued_at, expires_at, indefinite, note
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         company_id, name, issuer, reference, doc_group, doc_type, issued_at, expires_at, indefinite, note
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id`,
       [
         user.companyId,
         parsed.data.name,
         parsed.data.issuer ?? null,
         parsed.data.reference ?? null,
-        parsed.data.group,
+        group,
+        docType,
         parsed.data.issuedAt ?? null,
         parsed.data.indefinite ? null : parsed.data.expiresAt ?? null,
         parsed.data.indefinite,
@@ -381,6 +393,42 @@ export function registerWorkspaceRoutes(app: FastifyInstance) {
       ],
     );
     return reply.code(201).send({ id: created.rows[0].id, data: await listDocuments(user.companyId) });
+  });
+
+  app.get("/api/v1/vault/documents/:id/download", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    const { id } = request.params as { id: string };
+    const found = await pool.query<{
+      name: string;
+      issuer: string | null;
+      reference: string | null;
+      docType: string;
+      expiresAt: string | null;
+      indefinite: boolean;
+      note: string | null;
+    }>(
+      `SELECT name, issuer, reference, doc_type AS "docType", expires_at::text AS "expiresAt", indefinite, note
+         FROM vault_documents WHERE id = $1 AND company_id = $2`,
+      [id, user.companyId],
+    );
+    const document = found.rows[0];
+    if (!document) return reply.code(404).send({ error: "not_found", message: "Documento desconhecido." });
+    const validity = vaultValidity(document);
+    const typeLabel = isVaultType(document.docType) ? VAULT_TYPE_LABEL[document.docType] : document.docType;
+    const body = [
+      document.name,
+      `Tipo: ${typeLabel}`,
+      `Estado: ${VAULT_VALIDITY_LABEL[validity]}`,
+      document.issuer ? `Emissor: ${document.issuer}` : null,
+      document.reference ? `Referência: ${document.reference}` : null,
+      document.indefinite ? "Validade: sem prazo" : document.expiresAt ? `Validade: ${document.expiresAt}` : "Validade: sem data",
+      document.note ? `Nota: ${document.note}` : null,
+    ].filter(Boolean).join("\n");
+    const filename = `${document.name.replace(/[^\w.-]+/g, "-").slice(0, 80) || "documento"}.txt`;
+    return reply
+      .header("content-type", "text/plain; charset=utf-8")
+      .header("content-disposition", `attachment; filename="${filename}"`)
+      .send(body);
   });
 
   app.delete("/api/v1/vault/documents/:id", { preHandler: requireUser }, async (request, reply) => {
@@ -520,7 +568,8 @@ const documentBody = z.object({
   name: z.string().trim().min(1).max(200),
   issuer: z.string().trim().max(200).optional(),
   reference: z.string().trim().max(120).optional(),
-  group: z.enum(GROUPS),
+  group: z.enum(GROUPS).optional(),
+  docType: z.enum(VAULT_TYPES).optional(),
   issuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   indefinite: z.boolean().default(false),
@@ -581,8 +630,19 @@ async function reminderRow(companyId: string) {
 }
 
 async function listDocuments(companyId: string) {
-  const result = await pool.query(
-    `SELECT id::text, name, issuer, reference, doc_group AS "group",
+  const result = await pool.query<{
+    id: string;
+    name: string;
+    issuer: string | null;
+    reference: string | null;
+    group: string;
+    docType: string;
+    issuedAt: string | null;
+    expiresAt: string | null;
+    indefinite: boolean;
+    note: string | null;
+  }>(
+    `SELECT id::text, name, issuer, reference, doc_group AS "group", doc_type AS "docType",
             issued_at::text AS "issuedAt", expires_at::text AS "expiresAt",
             indefinite, note
        FROM vault_documents
@@ -590,7 +650,25 @@ async function listDocuments(companyId: string) {
       ORDER BY name`,
     [companyId],
   );
-  return result.rows;
+  return result.rows.map((row) => {
+    const validity = vaultValidity(row);
+    const docType = isVaultType(row.docType) ? row.docType : "outro";
+    return {
+      ...row,
+      docType,
+      typeLabel: VAULT_TYPE_LABEL[docType],
+      validity,
+      validityLabel: VAULT_VALIDITY_LABEL[validity],
+    };
+  });
+}
+
+function typeFromGroup(group: string | undefined): VaultType {
+  if (group === "alvara") return "alvara-impic";
+  if (group === "seguros") return "seguro";
+  if (group === "fiscal") return "financas";
+  if (group === "seguranca") return "registo-criminal";
+  return "outro";
 }
 
 async function listSubs(companyId: string) {
@@ -679,7 +757,7 @@ export function buildAlerts(
       id: `doc:${document.id}`,
       kind: "documento",
       title: document.name,
-      body: days < 0 ? `Expirou há ${Math.abs(days)} dias.` : `Expira dentro de ${days} dias.`,
+      body: days < 0 ? `Expirado há ${Math.abs(days)} dias.` : `A expirar em breve: ${days} dia${days === 1 ? "" : "s"}.`,
       href: "/cofre",
       at: today,
     });

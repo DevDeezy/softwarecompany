@@ -1,4 +1,5 @@
 import { pool } from "./db.js";
+import { alvaraFit, compatibleOnlySql, type Qualification } from "./alvara-fit.js";
 
 export type TenderFilters = {
   q?: string;
@@ -6,6 +7,9 @@ export type TenderFilters = {
   location?: string;
   cpv?: string[];
   alvaraCategory?: string;
+  compatibleOnly?: boolean;
+  companyId?: string;
+  qualifications?: Qualification[];
   deadlineFrom?: string;
   deadlineTo?: string;
   contractType?: string;
@@ -74,6 +78,9 @@ export async function searchTenders(filters: TenderFilters) {
       OR ($12 = 'open' AND (t.deadline IS NULL OR t.deadline >= CURRENT_DATE))
       OR ($12 = 'closed' AND t.deadline IS NOT NULL AND t.deadline < CURRENT_DATE))`,
   ];
+  if (filters.compatibleOnly && filters.companyId) {
+    where.push(compatibleOnlySql("$13"));
+  }
   const params = [
     filters.q ? likeContains(filters.q) : null,
     filters.q ? likePrefix(filters.q) : null,
@@ -90,6 +97,9 @@ export async function searchTenders(filters: TenderFilters) {
     filters.maxValue ?? null,
     filters.status,
   ];
+  if (filters.compatibleOnly && filters.companyId) params.push(filters.companyId);
+  const limitParam = params.length + 1;
+  const offsetParam = params.length + 2;
   const whereSql = where.join(" AND ");
   const [total, rows, districts] = await Promise.all([
     pool.query<{ count: string }>(
@@ -126,7 +136,7 @@ export async function searchTenders(filters: TenderFilters) {
         WHERE ${whereSql}
         GROUP BY t.id
         ORDER BY ${ORDER_BY[filters.sort]}
-        LIMIT $13 OFFSET $14`,
+        LIMIT $${limitParam} OFFSET $${offsetParam}`,
       [...params, filters.limit, filters.offset],
     ),
     pool.query<{ exists: boolean }>(
@@ -136,8 +146,17 @@ export async function searchTenders(filters: TenderFilters) {
        ) AS exists`,
     ),
   ]);
+  const qualifications = filters.qualifications ?? [];
   return {
-    data: rows.rows,
+    data: rows.rows.map((row) => {
+      const requirements = Array.isArray(row.alvara)
+        ? row.alvara.map((item: { subcategoryId?: string; classe?: number | null }) => ({
+            subcategoryId: item.subcategoryId ?? "",
+            classe: item.classe ?? null,
+          }))
+        : [];
+      return { ...row, alvaraFit: alvaraFit(requirements, qualifications) };
+    }),
     total: Number(total.rows[0]?.count ?? 0),
     limit: filters.limit,
     offset: filters.offset,

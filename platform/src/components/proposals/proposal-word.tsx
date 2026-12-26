@@ -418,6 +418,7 @@ export function ProposalWord({
           <Group label="Inserir">
             <div className="relative">
               <RibbonButton label="Imagem" onClick={() => fileRef.current?.click()} disabled={!canEdit} />
+            <RibbonButton label="Anexar do Cofre" onClick={() => document.getElementById("anexar-cofre")?.click()} disabled={!canEdit} />
             <RibbonButton label="Tabela" onClick={() => setTableOpen((open) => !open)} disabled={!canEdit} />
               {tableOpen ? (
                 <div className="absolute z-10 mt-1 grid grid-cols-4 gap-1 rounded border bg-white p-2">

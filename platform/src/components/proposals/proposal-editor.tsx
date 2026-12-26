@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { StatusPill, UpgradeNote } from "@/components/common"
 import { ProposalWord } from "@/components/proposals/proposal-word"
+import { ProposalTools } from "@/components/proposals/proposal-tools"
+import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
 import { Button } from "@/components/ui/button"
@@ -53,6 +55,9 @@ export function ProposalEditor({ id }: { id: string }) {
   const [alvaraOpen, setAlvaraOpen] = useState(false)
   const [pdfMenu, setPdfMenu] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [checklist, setChecklist] = useState<{ id: string; label: string; done: boolean; custom: boolean }[]>([])
+  const [attachments, setAttachments] = useState<{ id: string; name: string; typeLabel: string; validityLabel: string; expiresAt: string | null }[]>([])
+  const [qualifications, setQualifications] = useState<{ subcategoryId: string; classe: number }[]>([])
   const newTitleRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const tenderId = remote?.tenderId ?? ""
@@ -61,7 +66,11 @@ export function ProposalEditor({ id }: { id: string }) {
     const controller = new AbortController()
     fetchProposal(id, controller.signal)
       .then((body) => {
-        if (!controller.signal.aborted) setRemote(body.proposal)
+        if (!controller.signal.aborted) {
+          setRemote(body.proposal)
+          setChecklist(body.proposal.checklist ?? [])
+          setAttachments(body.proposal.attachments ?? [])
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setMissing(true)
@@ -73,7 +82,10 @@ export function ProposalEditor({ id }: { id: string }) {
     const controller = new AbortController()
     fetchCompany()
       .then((body) => {
-        if (!controller.signal.aborted) setCompany({ name: body.company.name, nipc: body.company.nipc })
+        if (!controller.signal.aborted) {
+          setCompany({ name: body.company.name, nipc: body.company.nipc })
+          setQualifications(body.qualifications)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setCompany({ name: "", nipc: "" })
@@ -127,7 +139,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const sections = isLatest && buffer ? buffer : viewing.sections
   const visibleDocuments = isLatest ? documents : listDocuments(viewing.sections)
   const activeDocument = visibleDocuments.find((document) => document.id === active) ?? visibleDocuments[0]
-  const cover = tender && tender.subcategoryId ? safeCover(tender) : null
+  const cover = tender && tender.subcategoryId ? safeCover(tender, qualifications) : null
   const proposalId = remote.id
   const proposalTitle = formatProposalTitle(remote.title)
   function currentSections() {
@@ -139,6 +151,8 @@ export function ProposalEditor({ id }: { id: string }) {
     patchProposal(proposalId, { sections: nextSections, note: nextNote })
       .then((body) => {
         setRemote(body.proposal)
+        setChecklist(body.proposal.checklist ?? [])
+        setAttachments(body.proposal.attachments ?? [])
         setNote("")
         setDirty(false)
         toast.success("Nova versão guardada.")
@@ -165,6 +179,7 @@ export function ProposalEditor({ id }: { id: string }) {
         authority: tender?.entity ?? "",
         municipality: tender?.concelho ?? "",
         documents: docs,
+        annexes: attachments,
         layout,
       },
       `${proposalTitle.replace(/[^\w.-]+/g, "-").slice(0, 80) || "proposta"}.pdf`,
@@ -196,6 +211,22 @@ export function ProposalEditor({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {tender?.deadline ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => downloadDeadlineIcs({
+                uid: remote.id,
+                title: tender.title,
+                reference: tender.reference,
+                authority: tender.entity,
+                deadline: tender.deadline,
+                deadlineTime: tender.deadlineTime,
+              })}
+            >
+              Adicionar ao calendário (.ics)
+            </Button>
+          ) : null}
           {can("propostas") ? (
             <select
               aria-label="Estado"
@@ -292,7 +323,7 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
       ) : null}
 
-      <div className="grid min-h-[calc(100vh-12rem)] gap-3 xl:grid-cols-[220px_minmax(0,1fr)_210px]">
+      <div className="grid min-h-[calc(100vh-12rem)] gap-3 xl:grid-cols-[220px_minmax(0,1fr)_260px]">
         <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-medium">Documentos</h2>
@@ -361,6 +392,9 @@ export function ProposalEditor({ id }: { id: string }) {
               >
                 + Novo documento
               </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => document.getElementById("anexar-cofre")?.click()}>
+                Anexar do Cofre
+              </Button>
             </div>
           ) : null}
         </div>
@@ -416,7 +450,20 @@ export function ProposalEditor({ id }: { id: string }) {
           />
         </div>
 
-        <aside className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
+        <aside className="flex min-w-0 flex-col gap-3">
+          <ProposalTools
+            proposalId={proposalId}
+            canEdit={canEdit}
+            activeId={activeDocument?.id ?? "identificacao"}
+            activeTitle={activeDocument?.title ?? "Documento"}
+            sections={sections}
+            checklist={checklist}
+            attachments={attachments}
+            onChecklist={setChecklist}
+            onAttachments={setAttachments}
+            onApplySections={(next, nextNote) => saveVersion(next, nextNote)}
+          />
+        <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
           <h2 className="text-sm font-medium">Histórico</h2>
           <ol className="mt-3 flex flex-col gap-2">
             {[...versions].reverse().slice(0, historyOpen ? versions.length : 4).map((version) => (
@@ -458,6 +505,7 @@ export function ProposalEditor({ id }: { id: string }) {
               {historyOpen ? "Mostrar menos" : "Ver histórico completo"}
             </Button>
           ) : null}
+        </div>
         </aside>
       </div>
     </div>
@@ -495,9 +543,9 @@ function FormatToolbar({ editorRef }: { editorRef: React.RefObject<HTMLDivElemen
   )
 }
 
-function safeCover(tender: Tender) {
+function safeCover(tender: Tender, qualifications: { subcategoryId: string; classe: number }[]) {
   try {
-    return coverageFor(tender)
+    return coverageFor(tender, qualifications)
   } catch {
     return null
   }

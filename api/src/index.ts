@@ -34,6 +34,9 @@ import { placeFromRecord, resolvePlace } from "./geocode.js";
 import { buildDetail } from "./record-details.js";
 import { cpvPrefixesFromQuery, suggestCpv } from "./cpv.js";
 import { searchTenders } from "./tender-query.js";
+import type { Qualification } from "./alvara-fit.js";
+import { registerProposalWorkspaceRoutes } from "./proposal-workspace.js";
+import { tenderInsights } from "./tender-insights.js";
 import { registerCompanyRoutes } from "./companies.js";
 import { registerFollowRoutes } from "./follows.js";
 
@@ -159,6 +162,7 @@ registerAlertRoutes(app);
 registerWorkspaceRoutes(app);
 registerCompanyRoutes(app);
 registerFollowRoutes(app);
+registerProposalWorkspaceRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);
@@ -284,6 +288,10 @@ const tenderQuery = z.object({
   ),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
+  compatibleOnly: z.preprocess(
+    (value) => (value === "" || value === undefined || value === null ? undefined : value),
+    z.enum(["1", "true", "0", "false"]).optional(),
+  ),
 });
 
 const cpvQuery = z.object({
@@ -307,7 +315,20 @@ app.get("/api/v1/tenders", { preHandler: requireUser }, async (request, reply) =
     return reply.code(400).send({ error: "invalid", message: "Filtros inválidos." });
   }
   const query = request.url.includes("?") ? request.url.slice(request.url.indexOf("?") + 1) : "";
-  return searchTenders({ ...parsed.data, cpv: cpvPrefixesFromQuery(query) });
+  const user = request.authUser!;
+  const qualifications = await pool.query<Qualification>(
+    `SELECT subcategory_id AS "subcategoryId", classe
+       FROM company_qualifications WHERE company_id = $1`,
+    [user.companyId],
+  );
+  const compatibleOnly = parsed.data.compatibleOnly === "1" || parsed.data.compatibleOnly === "true";
+  return searchTenders({
+    ...parsed.data,
+    cpv: cpvPrefixesFromQuery(query),
+    compatibleOnly,
+    companyId: user.companyId,
+    qualifications: qualifications.rows,
+  });
 });
 
 const contractQuery = z.object({
@@ -347,6 +368,13 @@ app.get("/api/v1/contracts/:id", { preHandler: requireUser }, async (request, re
   const contract = await contractById(id);
   if (!contract) return reply.code(404).send({ error: "not_found", message: "Contrato desconhecido." });
   return { contract };
+});
+
+app.get("/api/v1/tenders/:id/insights", { preHandler: requireUser }, async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const insights = await tenderInsights(id);
+  if (!insights) return reply.code(404).send({ error: "not_found", message: "Concurso desconhecido." });
+  return { insights };
 });
 
 app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, reply) => {
@@ -405,7 +433,51 @@ async function loadProposal(id: string, companyId: string) {
       ORDER BY v.version_number`,
     [id],
   );
-  return { ...proposal.rows[0], versions: versions.rows };
+  const checklistRow = await pool.query<{ checklist: unknown }>(
+    `SELECT checklist FROM proposals WHERE id = $1`,
+    [id],
+  );
+  const { normalizeChecklist } = await import("./proposal-checklist.js");
+  let checklist = normalizeChecklist(checklistRow.rows[0]?.checklist);
+  if (!checklistRow.rows[0]?.checklist) {
+    await pool.query(`UPDATE proposals SET checklist = $2::jsonb WHERE id = $1 AND checklist IS NULL`, [
+      id,
+      JSON.stringify(checklist),
+    ]);
+  } else {
+    checklist = normalizeChecklist(checklistRow.rows[0].checklist);
+  }
+  const attachments = await pool.query<{
+    id: string;
+    name: string;
+    docType: string;
+    expiresAt: string | null;
+    indefinite: boolean;
+  }>(
+    `SELECT d.id::text, d.name, d.doc_type AS "docType", d.expires_at::text AS "expiresAt", d.indefinite
+       FROM proposal_documents pd
+       JOIN vault_documents d ON d.id = pd.document_id
+      WHERE pd.proposal_id = $1
+      ORDER BY d.name`,
+    [id],
+  );
+  const { vaultValidity, VAULT_VALIDITY_LABEL, VAULT_TYPE_LABEL, isVaultType } = await import("./vault-status.js");
+  return {
+    ...proposal.rows[0],
+    versions: versions.rows,
+    checklist,
+    attachments: attachments.rows.map((row) => {
+      const validity = vaultValidity(row);
+      const docType = isVaultType(row.docType) ? row.docType : "outro";
+      return {
+        ...row,
+        docType,
+        typeLabel: VAULT_TYPE_LABEL[docType],
+        validity,
+        validityLabel: VAULT_VALIDITY_LABEL[validity],
+      };
+    }),
+  };
 }
 
 function denyProposals(user: AuthUser, reply: FastifyReply, write: boolean) {
@@ -493,15 +565,17 @@ app.post("/api/v1/proposals", { preHandler: requireUser }, async (request, reply
       `UPDATE proposals SET position = position + 1 WHERE company_id = $1 AND status = 'rascunho'`,
       [user.companyId],
     );
+    const { DEFAULT_CHECKLIST } = await import("./proposal-checklist.js");
     const created = await client.query<{ id: string }>(
-      `INSERT INTO proposals (company_id, tender_id, author_id, title, status, position)
-       VALUES ($1, $2, $3, $4, 'rascunho', 0)
+      `INSERT INTO proposals (company_id, tender_id, author_id, title, status, position, checklist)
+       VALUES ($1, $2, $3, $4, 'rascunho', 0, $5::jsonb)
        RETURNING id`,
       [
         user.companyId,
         parsed.data.tenderId,
         user.id,
         parsed.data.title ?? `Proposta — ${tender.rows[0].title}`,
+        JSON.stringify(DEFAULT_CHECKLIST),
       ],
     );
     await client.query(

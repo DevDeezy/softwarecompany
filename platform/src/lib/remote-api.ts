@@ -46,6 +46,7 @@ type RemoteTender = {
   baseUrl: string | null
   announcementNumber: string | null
   alvara: { subcategoryId: string; classe: number | null; inferred: boolean }[]
+  alvaraFit?: { status: "compativel" | "em-falta" | "sem-exigencia"; label: string; detail: string }
 }
 
 export class ApiError extends Error {
@@ -222,6 +223,7 @@ export type TenderQuery = {
   sort?: "deadline-asc" | "deadline-desc" | "published-desc" | "value-desc" | "value-asc"
   limit?: number
   offset?: number
+  compatibleOnly?: boolean
 }
 
 export type TenderPage = {
@@ -428,6 +430,7 @@ function toUiTender(row: RemoteTender): Tender {
     sourceUrl: row.sourceUrl,
     pdfUrl: row.pdfUrl,
     baseUrl: row.baseUrl,
+    alvaraFit: row.alvaraFit,
   }
 }
 
@@ -570,10 +573,14 @@ export type VaultDocumentRow = {
   issuer: string | null
   reference: string | null
   group: string
+  docType: string
+  typeLabel: string
   issuedAt: string | null
   expiresAt: string | null
   indefinite: boolean
   note: string | null
+  validity: "valido" | "a-expirar" | "expirado"
+  validityLabel: string
 }
 
 export async function fetchVaultDocuments() {
@@ -584,7 +591,8 @@ export async function createVaultDocument(body: {
   name: string
   issuer?: string
   reference?: string
-  group: string
+  group?: string
+  docType?: string
   issuedAt?: string
   expiresAt?: string
   indefinite: boolean
@@ -595,6 +603,21 @@ export async function createVaultDocument(body: {
 
 export async function deleteVaultDocument(id: string) {
   await request<void>(`/api/v1/vault/documents/${id}`, { method: "DELETE" })
+}
+
+export async function downloadVaultDocument(id: string, filename: string) {
+  const token = readToken()
+  const response = await fetch(`${apiBaseUrl()}/api/v1/vault/documents/${id}/download`, {
+    headers: token ? { authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!response.ok) throw new ApiError(response.status, "Não foi possível descarregar o documento.")
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 export type SubcontractorRow = {
@@ -657,7 +680,60 @@ export async function fetchProposal(id: string, signal?: AbortSignal) {
     tenderId: string
     updatedAt: string
     versions: { id: string; versionNumber: number; note: string | null; sections: Record<string, string>; createdAt: string; author: string | null }[]
+    checklist: { id: string; label: string; done: boolean; custom: boolean }[]
+    attachments: { id: string; name: string; docType: string; typeLabel: string; expiresAt: string | null; indefinite: boolean; validity: string; validityLabel: string }[]
   } }>(`/api/v1/proposals/${id}`, { signal })
+}
+
+export type ProposalTemplate = {
+  id: string
+  name: string
+  kind: "section" | "proposal"
+  sections: Record<string, string>
+  createdAt: string
+}
+
+export async function fetchProposalTemplates() {
+  return request<{ data: ProposalTemplate[] }>("/api/v1/proposal-templates")
+}
+
+export async function createProposalTemplate(body: { name: string; kind: "section" | "proposal"; sections: Record<string, string> }) {
+  return request<{ template: ProposalTemplate }>("/api/v1/proposal-templates", { method: "POST", body: JSON.stringify(body) })
+}
+
+export async function deleteProposalTemplate(id: string) {
+  await request<void>(`/api/v1/proposal-templates/${id}`, { method: "DELETE" })
+}
+
+export async function attachVaultDocument(proposalId: string, documentId: string) {
+  await request<{ ok: boolean }>(`/api/v1/proposals/${proposalId}/attachments`, { method: "POST", body: JSON.stringify({ documentId }) })
+}
+
+export async function detachVaultDocument(proposalId: string, documentId: string) {
+  await request<void>(`/api/v1/proposals/${proposalId}/attachments/${documentId}`, { method: "DELETE" })
+}
+
+export async function saveProposalChecklist(proposalId: string, items: { id: string; label: string; done: boolean; custom: boolean }[]) {
+  return request<{ checklist: { id: string; label: string; done: boolean; custom: boolean }[] }>(`/api/v1/proposals/${proposalId}/checklist`, {
+    method: "PATCH",
+    body: JSON.stringify({ items }),
+  })
+}
+
+export type TenderInsights = {
+  matchedContracts: number
+  scope: string | null
+  scopeLabel: string
+  winners: { name: string; nif: string | null; wins: number; totalValue: number }[]
+  averageDiscount: number | null
+  discountSample: number
+  averageAwardedValue: number | null
+  averageExecutionDays: number | null
+  durationSample: number
+}
+
+export async function fetchTenderInsights(id: string) {
+  return request<{ insights: TenderInsights }>(`/api/v1/tenders/${encodeURIComponent(id)}/insights`)
 }
 
 export async function createProposalApi(body: { tenderId: string; title?: string; sections?: Record<string, string>; note?: string }) {

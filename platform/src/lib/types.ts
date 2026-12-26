@@ -95,6 +95,7 @@ export type Tender = {
   sourceUrl?: string | null
   pdfUrl?: string | null
   baseUrl?: string | null
+  alvaraFit?: { status: "compativel" | "em-falta" | "sem-exigencia"; label: string; detail: string }
 }
 
 export type AlertRule = {
