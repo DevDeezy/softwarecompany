@@ -23,6 +23,7 @@ import { BackLink } from "@/components/shell/back-link"
 import { companyPath, tenderPath } from "@/lib/paths"
 import { apiBaseUrl, fetchFollows, followEntity, unfollowEntity } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
+import { readSourceDocuments, SourceDocumentsPanel, type SourceDocument } from "@/components/records/source-documents"
 
 function text(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : value == null ? "" : String(value).trim()
@@ -91,6 +92,7 @@ export function ContractDetail({ record }: { record: Record<string, unknown> }) 
   const [assistantOpen, setAssistantOpen] = useDetailAssistantOpen()
   const [saved, setSaved] = useState(false)
   const [uploads, setUploads] = useState<{ id: string; filename: string; pageCount: number | null; charCount: number }[]>([])
+  const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>(() => readSourceDocuments(record.sourceDocuments))
 
   const byId = useMemo(() => Object.fromEntries(sections.map((section) => [section.id, section])), [sections])
   const discount = discountField(record)
@@ -270,6 +272,7 @@ export function ContractDetail({ record }: { record: Record<string, unknown> }) 
                 </InfoCard>
                 <InfoCard title="Documentos e ligações externas" icon={<FileText className="size-4 text-[#2563eb]" />}>
                   <DocumentLinks fields={byId.documentos?.fields ?? []} announcement={announcement} linkedTenderId={linkedTenderId} linkedTenderTitle={linkedTenderTitle} />
+                  {id ? <SourceDocumentsPanel scope="contract" id={id} documents={sourceDocuments} onChange={setSourceDocuments} /> : null}
                 </InfoCard>
               </div>
               {(byId.outros?.fields.length ?? 0) > 0 ? (
@@ -327,6 +330,7 @@ export function ContractDetail({ record }: { record: Record<string, unknown> }) 
             <>
               <InfoCard title="Documentos e ligações externas" icon={<FileText className="size-4 text-[#2563eb]" />}>
                 <DocumentLinks fields={byId.documentos?.fields ?? []} announcement={announcement} linkedTenderId={linkedTenderId} linkedTenderTitle={linkedTenderTitle} />
+                {id ? <SourceDocumentsPanel scope="contract" id={id} documents={sourceDocuments} onChange={setSourceDocuments} /> : null}
               </InfoCard>
               <InfoCard title="Ficheiros carregados" icon={<FileText className="size-4 text-[#2563eb]" />}>
                 {uploads.length === 0 ? (

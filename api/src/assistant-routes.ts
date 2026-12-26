@@ -15,6 +15,7 @@ import {
   unconfiguredMessage,
 } from "./ai-assistant.js";
 import { pool, type AuthUser } from "./db.js";
+import { listSourceDocuments } from "./source-documents.js";
 
 const chatBody = z.object({
   message: z.string().trim().min(1).max(8_000),
@@ -181,7 +182,20 @@ async function chatState(companyId: string, scope: Scope) {
     setupMessage: config.configured ? null : unconfiguredMessage(config),
     messages: messages.rows,
     documents: documents.rows,
+    sourceDocuments: await sourceDocumentsForScope(scope),
   };
+}
+
+async function sourceDocumentsForScope(scope: Scope) {
+  if (scope.scopeType === "tender" || scope.scopeType === "contract") {
+    return listSourceDocuments(scope.scopeType, scope.scopeId);
+  }
+  const proposal = await pool.query<{ tenderId: string }>(
+    `SELECT tender_id::text AS "tenderId" FROM proposals WHERE id = $1`,
+    [scope.scopeId],
+  );
+  const tenderId = proposal.rows[0]?.tenderId;
+  return tenderId ? listSourceDocuments("tender", tenderId) : [];
 }
 
 async function answer(companyId: string, scope: Scope, body: unknown, reply: FastifyReply) {

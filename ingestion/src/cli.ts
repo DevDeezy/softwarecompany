@@ -5,6 +5,7 @@ import { notifyAlerts } from "./notify-alerts.js";
 import { syncDr } from "./dr-sync.js";
 import { syncPortalContracts, syncPortalTenders } from "./portal-sync.js";
 import { reprocess, syncYear } from "./sync.js";
+import { downloadPendingSourceDocuments } from "./source-documents.js";
 
 function arg(name: string) {
   const index = process.argv.indexOf(name);
@@ -78,9 +79,11 @@ async function daemon() {
   const expression = process.env.SYNC_CRON || "0 */6 * * *";
   console.log(JSON.stringify({ event: "daemon", cron: expression }));
   cron.schedule(expression, () => {
-    syncYear({ year: new Date().getUTCFullYear(), full: false }).catch((error) => {
-      console.error(JSON.stringify({ event: "cron-failed", message: String(error) }));
-    });
+    syncYear({ year: new Date().getUTCFullYear(), full: false })
+      .then(() => downloadPendingSourceDocuments())
+      .catch((error) => {
+        console.error(JSON.stringify({ event: "cron-failed", message: String(error) }));
+      });
   });
   for (;;) {
     const job = await claimJob();
@@ -95,21 +98,29 @@ try {
   if (command === "daemon") await daemon();
   else if (command === "sync" && process.argv.includes("--portal")) {
     await syncPortalTenders(daysFromArgs());
+    await downloadPendingSourceDocuments();
   } else if (command === "sync") {
     await syncYear({ year: yearFromArgs(), full: process.argv.includes("--full") });
+    await downloadPendingSourceDocuments();
   } else if (command === "reprocess") {
     await reprocess();
+    await downloadPendingSourceDocuments();
   } else if (command === "contracts" && process.argv.includes("--portal")) {
     await syncPortalContracts(daysFromArgs());
+    await downloadPendingSourceDocuments();
   } else if (command === "contracts") {
     await syncContracts({ year: yearFromArgs(), full: process.argv.includes("--full") });
+    await downloadPendingSourceDocuments();
   } else if (command === "dr") {
     await syncDr(daysFromArgs());
+    await downloadPendingSourceDocuments();
+  } else if (command === "documents") {
+    await downloadPendingSourceDocuments();
   } else if (command === "notify-alerts") {
     await notifyAlerts();
   } else {
     console.error(
-      "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | dr [--days 7] | notify-alerts | reprocess",
+      "Comandos: daemon | sync [--full] [--year YYYY] | sync --portal [--days 7] | contracts [--full] [--year YYYY] | contracts --portal [--days 7] | dr [--days 7] | documents | notify-alerts | reprocess",
     );
     process.exitCode = 2;
   }

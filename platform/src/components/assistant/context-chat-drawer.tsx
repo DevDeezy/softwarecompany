@@ -29,6 +29,7 @@ type ChatState = {
   setupMessage: string | null
   messages: ChatMessage[]
   documents: ChatDocument[]
+  sourceDocuments?: { id: string; filename: string; downloadStatus: string; hasExtractedText: boolean }[]
 }
 
 const TENDER_PROMPTS = [
@@ -276,8 +277,11 @@ export function ContextChatDrawer({
                 void send(draft)
               }}
             >
-              {(state?.documents ?? []).length > 0 ? (
+              {(state?.documents ?? []).length > 0 || (state?.sourceDocuments ?? []).some((document) => document.downloadStatus === "downloaded" && document.hasExtractedText) ? (
                 <ul className="mb-2 flex flex-wrap gap-1">
+                  {(state?.sourceDocuments ?? []).filter((document) => document.downloadStatus === "downloaded" && document.hasExtractedText).map((document) => (
+                    <li key={document.id} className="rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] text-[#1d4ed8]">Fonte · {document.filename}</li>
+                  ))}
                   {state?.documents.map((document) => (
                     <li key={document.id} className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[11px]">{document.filename}</li>
                   ))}

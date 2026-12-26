@@ -1,6 +1,7 @@
 import { pool } from "./db.js";
 import { placeFromRecord, resolvePlace } from "./geocode.js";
 import { buildDetail } from "./record-details.js";
+import { listSourceDocuments } from "./source-documents.js";
 
 export type ContractFilters = {
   q?: string;
@@ -144,5 +145,6 @@ export async function contractById(id: string) {
     location,
     linkedTenderId: linked?.rows[0]?.id ?? null,
     linkedTenderTitle: linked?.rows[0]?.title ?? null,
+    sourceDocuments: await listSourceDocuments("contract", String(row.id)),
   };
 }

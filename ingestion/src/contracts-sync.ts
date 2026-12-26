@@ -8,6 +8,7 @@ import { contentHash } from "./canonical.js";
 import { mapContract, type RawContract } from "./contracts-map.js";
 import { fetchWithRetry } from "./http.js";
 import { finishRun, getCursor, pool, saveCursor, startRun, type RunCounts } from "./store.js";
+import { rememberContractDocuments } from "./source-documents.js";
 
 export async function refreshCompanyDirectory() {
   try {
@@ -107,7 +108,10 @@ export async function applyContractRecord(
   const mapped = mapContract(raw);
   if (!mapped) return "failed" as const;
   const hash = contentHash(raw);
-  if (hashes.get(mapped.externalId) === hash) return "unchanged" as const;
+  if (hashes.get(mapped.externalId) === hash) {
+    await rememberContractDocuments(mapped.externalId, raw);
+    return "unchanged" as const;
+  }
   const previous = hashes.get(mapped.externalId);
   try {
     await client.query("BEGIN");
@@ -175,6 +179,7 @@ export async function applyContractRecord(
     );
     await client.query("COMMIT");
     hashes.set(mapped.externalId, hash);
+    await rememberContractDocuments(mapped.externalId, raw);
     return previous ? ("updated" as const) : ("new" as const);
   } catch (error) {
     await client.query("ROLLBACK");

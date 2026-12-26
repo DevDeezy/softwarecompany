@@ -3,6 +3,7 @@ import { pool } from "./db.js";
 import { tenderInsights } from "./tender-insights.js";
 import { vaultValidity, VAULT_TYPE_LABEL, VAULT_VALIDITY_LABEL, isVaultType } from "./vault-status.js";
 import { drNumberFromExtra, getPublicTenderReference, replaceInternalTenderId } from "./tender-reference.js";
+import { loadSourceDocumentTexts, sourceDocumentsBlock } from "./source-documents.js";
 
 export type AiProvider = "gemini" | "openai" | "anthropic" | "ollama";
 
@@ -29,7 +30,7 @@ const CONTEXT_CHAR_LIMIT = 70_000;
 export const SYSTEM_PROMPT = [
   "És um assistente especialista em Contratação Pública portuguesa (CCP) para empresas de construção.",
   "Responde em português europeu.",
-  "Baseia cada resposta estritamente no contexto do concurso, do contrato, da proposta e dos documentos carregados.",
+  "Baseia cada resposta estritamente no contexto do concurso, do contrato, da proposta e dos documentos carregados ou transferidos da fonte.",
   "Cita o campo, a secção ou o nome do ficheiro de onde tiraste cada facto.",
   "Não inventes cláusulas, preços, prazos, habilitações nem requisitos que não estejam no contexto.",
   "Se o contexto não chegar para responder, diz isso claramente e indica o que falta.",
@@ -265,15 +266,17 @@ export async function assembleTenderContext(companyId: string, tenderId: string)
   const tender = await loadTender(tenderId);
   if (!tender) return null;
   const resolvedId = String(tender.id);
-  const [company, documents, insights] = await Promise.all([
+  const [company, documents, insights, sourceDocuments] = await Promise.all([
     loadCompanyContext(companyId),
     loadDocuments(companyId, "tender", resolvedId),
     tenderInsights(resolvedId).catch(() => null),
+    loadSourceDocumentTexts("tender", resolvedId),
   ]);
   const blocks = [
     tenderBlock(tender),
     company,
     insightsBlock(insights),
+    sourceDocumentsBlock(sourceDocuments, "Documento da fonte do concurso"),
     documentsBlock(documents),
   ];
   return { tenderId: resolvedId, context: clip(blocks.filter(Boolean).join("\n\n"), CONTEXT_CHAR_LIMIT) };
@@ -304,13 +307,15 @@ export async function assembleContractContext(companyId: string, contractId: str
   const contract = result.rows[0];
   if (!contract) return null;
   const resolvedId = String(contract.id);
-  const [company, documents] = await Promise.all([
+  const [company, documents, sourceDocuments] = await Promise.all([
     loadCompanyContext(companyId),
     loadDocuments(companyId, "contract", resolvedId),
+    loadSourceDocumentTexts("contract", resolvedId),
   ]);
   const blocks = [
     contractBlock(contract),
     company,
+    sourceDocumentsBlock(sourceDocuments, "Documento da fonte do contrato"),
     documentsBlock(documents, "Documentos carregados no contrato"),
   ];
   return { contractId: resolvedId, context: clip(blocks.filter(Boolean).join("\n\n"), CONTEXT_CHAR_LIMIT) };
@@ -381,6 +386,7 @@ export async function assembleProposalContext(companyId: string, proposalId: str
     `Secções atuais da proposta:\n${sectionText || "Sem texto."}`,
     `Documentos do Cofre anexados:\n${vaultText}`,
     `Lista de verificação:\n${checklist}`,
+    sourceDocumentsBlock(await loadSourceDocumentTexts("tender", row.tenderId), "Documento da fonte do concurso"),
     documentsBlock(tenderDocs, "Documentos carregados no concurso"),
     documentsBlock(proposalDocs, "Documentos carregados na proposta"),
   ];

@@ -28,6 +28,7 @@ import { companyPath, proposalPath } from "@/lib/paths"
 import { fetchFollows, fetchProposals, followEntity, unfollowEntity, apiBaseUrl } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
 import { PROPOSAL_STATUS_LABEL } from "@/lib/labels"
+import { readSourceDocuments, SourceDocumentsPanel, type SourceDocument } from "@/components/records/source-documents"
 import type { ProposalStatus } from "@/lib/types"
 
 function text(value: unknown) {
@@ -84,6 +85,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
   const [saved, setSaved] = useState(false)
   const [proposals, setProposals] = useState<{ id: string; title: string; status: string }[]>([])
   const [uploads, setUploads] = useState<{ id: string; filename: string; pageCount: number | null; charCount: number }[]>([])
+  const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>(() => readSourceDocuments(record.sourceDocuments))
 
   const byId = useMemo(() => Object.fromEntries(sections.map((section) => [section.id, section])), [sections])
   const prior = sections.flatMap((section) => section.fields).find((field) => field.label === "Anúncio anterior")
@@ -238,6 +240,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
               </div>
               <InfoCard title="Documentos e ligações externas" icon={<FileText className="size-4 text-[#2563eb]" />}>
                 <FieldGrid fields={byId.documentos?.fields ?? []} />
+                {id ? <SourceDocumentsPanel scope="tender" id={id} documents={sourceDocuments} onChange={setSourceDocuments} /> : null}
               </InfoCard>
               {(byId.outros?.fields.length ?? 0) > 0 ? (
                 <details className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -287,6 +290,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
             <>
               <InfoCard title="Documentos e ligações externas" icon={<FileText className="size-4 text-[#2563eb]" />}>
                 <FieldGrid fields={byId.documentos?.fields ?? []} />
+                {id ? <SourceDocumentsPanel scope="tender" id={id} documents={sourceDocuments} onChange={setSourceDocuments} /> : null}
               </InfoCard>
               <InfoCard title="Ficheiros carregados" icon={<FileText className="size-4 text-[#2563eb]" />}>
                 {uploads.length === 0 ? (

@@ -1,5 +1,6 @@
 import pg from "pg";
 import { contentHash } from "./canonical.js";
+import { rememberTenderDocuments } from "./source-documents.js";
 import { mapAnuncio, type MappedTender, type RawAnuncio } from "./mapper.js";
 
 const { Pool } = pg;
@@ -108,6 +109,7 @@ export async function applyRecord(
     if (mapped.announcementNumber) {
       await mergeAnnouncementLinks(client, mapped.announcementNumber, mapped.extra, mapped.sourceUrl);
     }
+    await rememberTenderDocuments("dados-gov", mapped.externalId, { ...raw, extra: mapped.extra, piecesUrl: mapped.piecesUrl });
     return "unchanged";
   }
 
@@ -221,6 +223,7 @@ export async function applyRecord(
     }
     await client.query("COMMIT");
     hashes.set(mapped.externalId, hash);
+    await rememberTenderDocuments("dados-gov", mapped.externalId, { ...raw, extra: mapped.extra, piecesUrl: mapped.piecesUrl });
     return previous === undefined ? "new" : "updated";
   } catch (error) {
     await client.query("ROLLBACK");
@@ -413,6 +416,7 @@ export async function upsertMappedTender(
   const incomingSections = Array.isArray(mapped.extra.drSections) && mapped.extra.drSections.length > 0;
   const storedSections = Array.isArray(existing?.extra?.drSections) && existing.extra.drSections.length > 0;
   if (existing?.content_hash === input.hash && existing.source === input.source && (!incomingSections || storedSections)) {
+    await rememberTenderDocuments(input.source, mapped.externalId, { extra: mapped.extra, piecesUrl: mapped.piecesUrl, sourceUrl: mapped.sourceUrl });
     return "unchanged";
   }
   try {
@@ -443,6 +447,7 @@ export async function upsertMappedTender(
         deadlineTime: input.deadlineTime,
       });
       await client.query("COMMIT");
+      await rememberTenderDocuments(existing.source, existing.external_id, { extra: mapped.extra, piecesUrl: mapped.piecesUrl, sourceUrl: mapped.sourceUrl });
       return "updated";
     }
     const inserted = await client.query<{ id: string }>(
@@ -499,6 +504,7 @@ export async function upsertMappedTender(
       );
     }
     await client.query("COMMIT");
+    await rememberTenderDocuments(input.source, mapped.externalId, { extra: mapped.extra, piecesUrl: mapped.piecesUrl, sourceUrl: mapped.sourceUrl });
     return "new";
   } catch (error) {
     await client.query("ROLLBACK");

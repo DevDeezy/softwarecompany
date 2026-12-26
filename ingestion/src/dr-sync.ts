@@ -9,6 +9,7 @@ import {
 import { mapDrAnnouncement, parseDrListItem, type DrDetail } from "./dr-map.js";
 import { addIsoDays, todayIso } from "./portal-gap.js";
 import { finishRun, pool, startRun, upsertMappedTender, type RunCounts } from "./store.js";
+import { rememberTenderDocuments } from "./source-documents.js";
 
 function windowDays(days: number) {
   const end = todayIso();
@@ -51,6 +52,7 @@ export async function syncDr(days: number) {
         );
         const storedSections = already.rows[0]?.extra?.drSections;
         if (Array.isArray(storedSections) && storedSections.length > 0) {
+          await rememberTenderDocuments("dre", item.contractPublicId, { extra: already.rows[0]?.extra });
           counts.unchangedCount += 1;
           byDay[day] = (byDay[day] ?? 0) + 1;
           continue;

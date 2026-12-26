@@ -71,9 +71,12 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      SOURCE_DOCUMENTS_DIR: /data/source-documents
       PORT: "8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - portico_source_docs:/data/source-documents
     networks: [portico]
     restart: unless-stopped
 
@@ -94,8 +97,10 @@ services:
       WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
       WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
       DADOS_GOV_CACHE_DIR: /cache
+      SOURCE_DOCUMENTS_DIR: /data/source-documents
     volumes:
       - dados-cache:/cache
+      - portico_source_docs:/data/source-documents
     networks: [portico]
     restart: unless-stopped
 
@@ -125,3 +130,4 @@ services:
 volumes:
   pgdata:
   dados-cache:
+  portico_source_docs:

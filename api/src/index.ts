@@ -40,6 +40,8 @@ import { tenderInsights } from "./tender-insights.js";
 import { registerCompanyRoutes } from "./companies.js";
 import { registerFollowRoutes } from "./follows.js";
 import { registerAssistantRoutes } from "./assistant-routes.js";
+import { registerSourceDocumentRoutes } from "./source-document-routes.js";
+import { listSourceDocuments } from "./source-documents.js";
 
 const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 });
 
@@ -165,6 +167,7 @@ registerCompanyRoutes(app);
 registerFollowRoutes(app);
 registerProposalWorkspaceRoutes(app);
 registerAssistantRoutes(app);
+registerSourceDocumentRoutes(app);
 
 app.post("/api/v1/auth/forgot-password", authLimit, async (request, reply) => {
   const parsed = forgotBody.safeParse(request.body);
@@ -413,6 +416,7 @@ app.get("/api/v1/tenders/:id", { preHandler: requireUser }, async (request, repl
   delete row.snapshot;
   row.sections = buildDetail(row, "tender", snapshot).sections;
   row.location = await resolvePlace(placeFromRecord(row, "tender")).catch(() => null);
+  row.sourceDocuments = await listSourceDocuments("tender", String(row.id));
   return { tender: row };
 });
 
