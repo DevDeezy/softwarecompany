@@ -101,9 +101,14 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
         </section>
       ) : null}
       {id && can("propostas") ? (
-        <Link href={`/propostas/nova?concurso=${encodeURIComponent(id)}`} className={cn(buttonVariants(), "h-10 w-fit")}>
-          Gerar rascunho de proposta
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/propostas/nova?concurso=${encodeURIComponent(id)}`} className={cn(buttonVariants(), "h-10 w-fit")}>
+            Gerar rascunho de proposta
+          </Link>
+          <Link href={`/propostas/nova?concurso=${encodeURIComponent(id)}&ia=1`} className={cn(buttonVariants({ variant: "outline" }), "h-10 w-fit")}>
+            Criar e preencher com IA
+          </Link>
+        </div>
       ) : (
         <UpgradeNote minPlan="plus">O gerador de propostas abre a partir do plano Plus.</UpgradeNote>
       )}

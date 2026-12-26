@@ -10,7 +10,7 @@ import { buildDraftSections, PROPOSAL_SECTIONS } from "@/lib/draft"
 import { formatEUR } from "@/lib/format"
 import { proposalPath } from "@/lib/paths"
 import { tenderStatus } from "@/lib/queries"
-import { ApiError, createProposalApi, fetchCompany, fetchProposals, fetchRemoteTender, fetchRemoteTenders, isRemoteEnabled } from "@/lib/remote-api"
+import { ApiError, createProposalApi, fetchCompany, fetchProposals, fetchRemoteTender, fetchRemoteTenders, generateProposalAi, isRemoteEnabled } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import type { Tender } from "@/lib/types"
 import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
@@ -25,6 +25,8 @@ export function ProposalCreate() {
   const [rows, setRows] = useState<Tender[]>([])
   const [tenderId, setTenderId] = useState(initialTenderId)
   const [picked, setPicked] = useState<Tender | null>(null)
+  const [creating, setCreating] = useState(false)
+  const fillWithAi = useSearchParams().get("ia") === "1"
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(q.trim()), 300)
@@ -64,6 +66,41 @@ export function ProposalCreate() {
   }, [initialTenderId])
 
   const tender = rows.find((item) => item.id === tenderId) ?? (picked?.id === tenderId ? picked : null)
+
+  async function createDraft(withAi: boolean) {
+    if (!tender) return
+    const uuid = /^[0-9a-f-]{36}$/i.test(tender.id) ? tender.id : ""
+    if (!uuid) {
+      toast.error("Este concurso não tem identificador para gravar a proposta.")
+      return
+    }
+    setCreating(true)
+    try {
+      const company = await fetchCompany()
+      const body = await createProposalApi({
+        tenderId: uuid,
+        title: `Proposta — ${tender.title}`,
+        sections: buildDraftSections(tender, company.company),
+        note: "Rascunho criado a partir do anúncio.",
+      })
+      if (withAi) {
+        toast.message("A gerar documentos da proposta com IA...")
+        try {
+          await generateProposalAi(body.proposal.id, { mode: "all" })
+          toast.success("Proposta criada e preenchida com IA.")
+        } catch (caught) {
+          toast.error(caught instanceof ApiError ? caught.message : "A proposta foi criada, mas a IA não a preencheu.")
+        }
+      } else {
+        toast.success("Rascunho criado. Pode editá-lo a seguir.")
+      }
+      router.push(proposalPath(body.proposal.id))
+    } catch (caught) {
+      toast.error(caught instanceof ApiError ? caught.message : "Não foi possível gerar o rascunho.")
+    } finally {
+      setCreating(false)
+    }
+  }
 
   useEffect(() => {
     if (!tenderId) return
@@ -144,30 +181,25 @@ export function ProposalCreate() {
           {existingCount > 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">Já existe um rascunho para este concurso. Pode gerar outro.</p>
           ) : null}
-          <Button
-            className="mt-4 h-10"
-            onClick={() => {
-              const uuid = /^[0-9a-f-]{36}$/i.test(tender.id) ? tender.id : ""
-              if (!uuid) {
-                toast.error("Este concurso não tem identificador para gravar a proposta.")
-                return
-              }
-              fetchCompany()
-                .then((company) => createProposalApi({
-                  tenderId: uuid,
-                  title: `Proposta — ${tender.title}`,
-                  sections: buildDraftSections(tender, company.company),
-                  note: "Rascunho criado a partir do anúncio.",
-                }))
-                .then((body) => {
-                  toast.success("Rascunho criado. Pode editá-lo a seguir.")
-                  router.push(proposalPath(body.proposal.id))
-                })
-                .catch((caught: unknown) => toast.error(caught instanceof ApiError ? caught.message : "Não foi possível gerar o rascunho."))
-            }}
-          >
-            Gerar rascunho
-          </Button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              className="h-10"
+              disabled={creating}
+              variant={fillWithAi ? "outline" : "default"}
+              onClick={() => void createDraft(false)}
+            >
+              Gerar rascunho
+            </Button>
+            <Button
+              className="h-10"
+              disabled={creating}
+              variant={fillWithAi ? "default" : "outline"}
+              onClick={() => void createDraft(true)}
+            >
+              Criar e preencher com IA
+            </Button>
+          </div>
+          {creating ? <p className="mt-2 text-sm text-muted-foreground">A gerar documentos da proposta com IA...</p> : null}
         </section>
       ) : null}
     </div>

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { canReadProposals, canWriteProposals, requireUser } from "./auth.js";
 import { pool, type AuthUser } from "./db.js";
 import { normalizeChecklist } from "./proposal-checklist.js";
+import { generateProposalContent } from "./proposal-generate.js";
 
 const templateBody = z.object({
   name: z.string().trim().min(1).max(160),
@@ -112,6 +113,37 @@ export function registerProposalWorkspaceRoutes(app: FastifyInstance) {
       [id, documentId],
     );
     return reply.code(204).send();
+  });
+
+  app.post("/api/v1/proposals/:id/ai-generate", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    if (denyProposals(user, reply, true)) return;
+    const { id } = request.params as { id: string };
+    const parsed = z.object({
+      mode: z.enum(["all", "section", "new_document"]),
+      sectionKey: z.string().trim().min(1).max(80).optional(),
+      title: z.string().trim().max(160).optional(),
+      instructions: z.string().trim().max(2_000).optional(),
+    }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Pedido de geração inválido." });
+    if (!(await ownedProposal(id, user.companyId))) return reply.code(404).send({ error: "not_found" });
+    try {
+      const result = await generateProposalContent(user.companyId, id, user.id, parsed.data);
+      if (result.status !== 200) return reply.code(result.status).send(result.body);
+      const versions = await pool.query(
+        `SELECT v.id, v.version_number AS "versionNumber", v.note, v.sections, v.created_at AS "createdAt",
+                u.name AS author
+           FROM proposal_versions v
+           LEFT JOIN users u ON u.id = v.author_id
+          WHERE v.proposal_id = $1
+          ORDER BY v.version_number`,
+        [id],
+      );
+      return { ...result.body, proposal: { id, versions: versions.rows } };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível gerar a proposta.";
+      return reply.code(502).send({ error: "provider", message });
+    }
   });
 
   app.patch("/api/v1/proposals/:id/checklist", { preHandler: requireUser }, async (request, reply) => {

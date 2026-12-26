@@ -84,23 +84,29 @@ function missingVariable(provider: AiProvider | null) {
   return "GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY ou OLLAMA_BASE_URL";
 }
 
+export type CompleteOptions = {
+  json?: boolean;
+  maxTokens?: number;
+};
+
 export async function completeChat(
   config: ProviderConfig,
   system: string,
   turns: ChatTurn[],
   fetchImpl: typeof fetch = fetch,
   env: Env = process.env,
+  options: CompleteOptions = {},
 ) {
   if (!config.configured || !config.provider || !config.model) {
     throw new Error(unconfiguredMessage(config));
   }
-  if (config.provider === "gemini") return completeGemini(config.model, system, turns, fetchImpl, env);
-  if (config.provider === "openai") return completeOpenAi(config.model, system, turns, fetchImpl, env);
-  if (config.provider === "anthropic") return completeAnthropic(config.model, system, turns, fetchImpl, env);
-  return completeOllama(config.model, system, turns, fetchImpl, env);
+  if (config.provider === "gemini") return completeGemini(config.model, system, turns, fetchImpl, env, options);
+  if (config.provider === "openai") return completeOpenAi(config.model, system, turns, fetchImpl, env, options);
+  if (config.provider === "anthropic") return completeAnthropic(config.model, system, turns, fetchImpl, env, options);
+  return completeOllama(config.model, system, turns, fetchImpl, env, options);
 }
 
-async function completeGemini(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env) {
+async function completeGemini(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env, options: CompleteOptions) {
   const response = await fetchImpl(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY ?? "")}`,
     {
@@ -112,6 +118,10 @@ async function completeGemini(model: string, system: string, turns: ChatTurn[], 
           role: turn.role === "assistant" ? "model" : "user",
           parts: [{ text: turn.content }],
         })),
+        generationConfig: {
+          ...(options.maxTokens ? { maxOutputTokens: options.maxTokens } : {}),
+          ...(options.json ? { responseMimeType: "application/json" } : {}),
+        },
       }),
     },
   );
@@ -120,7 +130,7 @@ async function completeGemini(model: string, system: string, turns: ChatTurn[], 
   return requireText(response, text, "Gemini");
 }
 
-async function completeOpenAi(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env) {
+async function completeOpenAi(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env, options: CompleteOptions) {
   const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -130,13 +140,15 @@ async function completeOpenAi(model: string, system: string, turns: ChatTurn[], 
     body: JSON.stringify({
       model,
       messages: [{ role: "system", content: system }, ...turns],
+      ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
+      ...(options.json ? { response_format: { type: "json_object" } } : {}),
     }),
   });
   const body = await readJson(response);
   return requireText(response, body?.choices?.[0]?.message?.content ?? "", "OpenAI");
 }
 
-async function completeAnthropic(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env) {
+async function completeAnthropic(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env, options: CompleteOptions) {
   const response = await fetchImpl("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -146,7 +158,7 @@ async function completeAnthropic(model: string, system: string, turns: ChatTurn[
     },
     body: JSON.stringify({
       model,
-      max_tokens: 2048,
+      max_tokens: options.maxTokens ?? 2048,
       system,
       messages: turns.map((turn) => ({ role: turn.role, content: turn.content })),
     }),
@@ -158,7 +170,7 @@ async function completeAnthropic(model: string, system: string, turns: ChatTurn[
   return requireText(response, text, "Anthropic");
 }
 
-async function completeOllama(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env) {
+async function completeOllama(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env, options: CompleteOptions) {
   const base = (env.OLLAMA_BASE_URL ?? "").replace(/\/$/, "");
   const response = await fetchImpl(`${base}/api/chat`, {
     method: "POST",
@@ -167,6 +179,7 @@ async function completeOllama(model: string, system: string, turns: ChatTurn[], 
       model,
       stream: false,
       messages: [{ role: "system", content: system }, ...turns],
+      ...(options.json ? { format: "json" } : {}),
     }),
   });
   const body = await readJson(response);

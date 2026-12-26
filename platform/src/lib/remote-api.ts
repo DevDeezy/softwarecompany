@@ -736,6 +736,17 @@ export async function fetchTenderInsights(id: string) {
   return request<{ insights: TenderInsights }>(`/api/v1/tenders/${encodeURIComponent(id)}/insights`)
 }
 
+export async function generateProposalAi(id: string, body: { mode: "all" | "section" | "new_document"; sectionKey?: string; title?: string; instructions?: string }) {
+  return request<{
+    sections: Record<string, string>
+    snapshotVersion: number
+    versionNumber: number
+    provider: string | null
+    model: string | null
+    proposal: { id: string; versions: { id: string; versionNumber: number; note: string | null; sections: Record<string, string>; createdAt: string; author: string | null }[] }
+  }>(`/api/v1/proposals/${id}/ai-generate`, { method: "POST", body: JSON.stringify(body) })
+}
+
 export async function createProposalApi(body: { tenderId: string; title?: string; sections?: Record<string, string>; note?: string }) {
   return request<{ proposal: { id: string } }>("/api/v1/proposals", { method: "POST", body: JSON.stringify(body) })
 }

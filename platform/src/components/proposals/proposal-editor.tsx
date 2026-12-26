@@ -7,6 +7,7 @@ import { StatusPill, UpgradeNote } from "@/components/common"
 import { ProposalWord } from "@/components/proposals/proposal-word"
 import { ProposalTools } from "@/components/proposals/proposal-tools"
 import { ContextChatDrawer } from "@/components/assistant/context-chat-drawer"
+import { ProposalAiGenerate } from "@/components/proposals/proposal-ai-generate"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
@@ -212,6 +213,18 @@ export function ProposalEditor({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ProposalAiGenerate
+            proposalId={remote.id}
+            sectionKey={activeDocument?.id ?? active}
+            disabled={!canEdit}
+            onGenerated={async () => {
+              const body = await fetchProposal(remote.id)
+              setRemote(body.proposal)
+              setChecklist(body.proposal.checklist ?? [])
+              setAttachments(body.proposal.attachments ?? [])
+              setDirty(false)
+            }}
+          />
           <ContextChatDrawer
             scope="proposal"
             id={remote.id}
