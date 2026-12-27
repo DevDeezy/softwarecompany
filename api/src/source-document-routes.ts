@@ -88,7 +88,9 @@ async function syncTenderDocuments(tenderId: string) {
   await upsertDiscoveredDocuments("tender", tenderId, payload);
   let message: string | null = null;
   const baseId = baseIdForTender(row.source, row.externalId, row.extra);
-  if (baseId && discoverSourceDocuments(payload).every((item) => !item.sourceUrl.includes("doc_documentos"))) {
+  const discovered = discoverSourceDocuments(payload);
+  const missingPieces = discovered.every((item) => item.docKind !== "pecas_procedimento");
+  if (baseId && (missingPieces || discovered.every((item) => !item.sourceUrl.includes("doc_documentos")))) {
     try {
       const detail = await fetchBaseDetail("anuncios", baseId);
       await upsertDiscoveredDocuments("tender", tenderId, detail);

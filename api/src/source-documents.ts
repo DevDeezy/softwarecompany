@@ -3,8 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { extractText } from "unpdf";
 import { pool } from "./db.js";
+import {
+  childSourceUrl,
+  extractDocxText,
+  isOfficePackage,
+  isZipBuffer,
+  isZipDownload,
+  unpackZip,
+  zipEntryFromHtml,
+} from "./zip-archive.js";
 
-export const MAX_SOURCE_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_SOURCE_FILE_BYTES = 200 * 1024 * 1024;
 const BASE_RESULTS = "https://www.base.gov.pt/Base4/pt/resultados/";
 const USER_AGENT = "Portico/1.0 (+https://www.diogomendes.me)";
 
@@ -63,7 +72,16 @@ function mimeFor(filename: string) {
   if (ext === ".txt") return "text/plain";
   if (ext === ".csv") return "text/csv";
   if (ext === ".md") return "text/markdown";
+  if (ext === ".html" || ext === ".htm") return "text/html";
+  if (ext === ".xml") return "application/xml";
+  if (ext === ".docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (ext === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (ext === ".zip") return "application/zip";
   return "application/octet-stream";
+}
+
+function isProcedurePiecesLink(url: string, key: string) {
+  return /pecas|pieces|contractingProcedureUrl|PecasProcedimento|linkPecasProc|acingov|vortal|anogov|zip/i.test(`${key} ${url}`);
 }
 
 function baseDocumentUrl(id: string, description: string) {
@@ -82,13 +100,17 @@ function walk(value: unknown, found: DiscoveredDocument[], key = "") {
     const url = value.trim();
     if (!/^https?:\/\//i.test(url)) return;
     const pdf = /\.pdf(\?|$)/i.test(url) || /files\.diariodarepublica\.pt/i.test(url) || /type=doc_documentos/i.test(url);
-    if (!pdf) return;
-    const filename = decodeURIComponent(url.split("/").pop()?.split("?")[0] || "documento.pdf");
+    const pieces = isProcedurePiecesLink(url, key);
+    if (!pdf && !pieces) return;
+    const rawName = decodeURIComponent(url.split("/").pop()?.split("?")[0] || "");
+    const filename = pdf
+      ? (rawName.toLowerCase().endsWith(".pdf") ? rawName : `${rawName || "documento"}.pdf`)
+      : (rawName && /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : "pecas_procedimento.zip");
     pushDocument(found, {
       sourceUrl: url,
-      filename: filename.toLowerCase().endsWith(".pdf") ? filename : `${filename || "documento"}.pdf`,
-      mimeType: "application/pdf",
-      docKind: /diariodarepublica|pdfurl|url_pdf/i.test(key) ? "anuncio" : kindFor(filename, "documento"),
+      filename,
+      mimeType: pdf ? "application/pdf" : mimeFor(filename),
+      docKind: pieces ? "pecas_procedimento" : /diariodarepublica|pdfurl|url_pdf/i.test(key) ? "anuncio" : kindFor(filename, "documento"),
     });
     return;
   }
@@ -181,14 +203,29 @@ export async function extractPdfText(buffer: Buffer) {
   return { text: text.trim(), pageCount: extracted.totalPages ?? null, mimeType: "application/pdf" as const };
 }
 
-async function extractDocument(filename: string, mimeType: string, buffer: Buffer) {
+export async function extractDocument(filename: string, mimeType: string, buffer: Buffer) {
   if (mimeType === "application/pdf" || filename.toLowerCase().endsWith(".pdf") || isPdfBuffer(buffer)) {
     return extractPdfText(buffer);
   }
-  if (mimeType.startsWith("text/") || /\.(txt|md|csv)$/i.test(filename)) {
-    return { text: buffer.toString("utf8").trim(), pageCount: null, mimeType };
+  if (filename.toLowerCase().endsWith(".docx") || isOfficePackage(filename) && filename.toLowerCase().endsWith(".docx")) {
+    return { text: await extractDocxText(buffer), pageCount: null, mimeType: mimeFor(filename) };
   }
-  throw new Error("O ficheiro transferido não é um PDF nem texto.");
+  if (mimeType.startsWith("text/") || /\.(txt|md|csv|xml|html|htm)$/i.test(filename)) {
+    const raw = buffer.toString("utf8");
+    const text = /\.(html|htm|xml)$/i.test(filename) ? raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : raw.trim();
+    return { text, pageCount: null, mimeType: mimeFor(filename) };
+  }
+  return { text: "", pageCount: null, mimeType: mimeFor(filename) };
+}
+
+function filenameFromDisposition(header: string | null, fallback: string) {
+  const match = header?.match(/filename\*?=(?:UTF-8''|")?([^\";]+)/i);
+  if (!match?.[1]) return fallback;
+  try {
+    return decodeURIComponent(match[1].replace(/"/g, "").trim()) || fallback;
+  } catch {
+    return match[1].replace(/"/g, "").trim() || fallback;
+  }
 }
 
 let lastRequestAt = 0;
@@ -220,31 +257,62 @@ export async function downloadSourceDocument(id: string) {
   if (!row) return null;
   try {
     await politeDelay(row.sourceUrl);
-    const response = await fetch(row.sourceUrl, {
-      headers: { "user-agent": USER_AGENT, accept: "application/pdf,text/plain,*/*;q=0.8" },
+    let response = await fetch(row.sourceUrl, {
+      headers: { "user-agent": USER_AGENT, accept: "application/pdf,application/zip,text/plain,*/*;q=0.8" },
       redirect: "follow",
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(180_000),
     });
     if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
-    const length = Number(response.headers.get("content-length") ?? 0);
-    if (length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 20 MB.");
-    const buffer = Buffer.from(await response.arrayBuffer());
+    let length = Number(response.headers.get("content-length") ?? 0);
+    if (length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 200 MB.");
+    let buffer = Buffer.from(await response.arrayBuffer());
+    let filename = filenameFromDisposition(response.headers.get("content-disposition"), row.filename);
+    let mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || row.mimeType;
+    if (looksLikeHtml(buffer)) {
+      const nextUrl = zipEntryFromHtml(buffer.toString("utf8"), response.url || row.sourceUrl);
+      if (!nextUrl) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
+      await politeDelay(nextUrl);
+      response = await fetch(nextUrl, {
+        headers: { "user-agent": USER_AGENT, accept: "application/pdf,application/zip,*/*;q=0.8" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
+      buffer = Buffer.from(await response.arrayBuffer());
+      filename = filenameFromDisposition(response.headers.get("content-disposition"), filename);
+      mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || mimeType;
+    }
     if (buffer.length === 0) throw new Error("A fonte devolveu um ficheiro vazio.");
-    if (buffer.length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 20 MB.");
+    if (buffer.length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 200 MB.");
     if (looksLikeHtml(buffer)) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
-    const expectsPdf = row.mimeType === "application/pdf" || row.filename.toLowerCase().endsWith(".pdf") || /ext=\.pdf/i.test(row.sourceUrl);
+    const expectsPdf = (row.mimeType === "application/pdf" || row.filename.toLowerCase().endsWith(".pdf") || /ext=\.pdf/i.test(row.sourceUrl))
+      && !isZipDownload(buffer, filename, mimeType, row.sourceUrl);
     if (expectsPdf && !isPdfBuffer(buffer)) throw new Error("O ficheiro transferido não começa por %PDF-.");
-    const relative = path.join(row.scopeType, row.scopeId, `${row.id}-${safeName(row.filename)}`);
+    const relative = path.join(row.scopeType, row.scopeId, `${row.id}-${safeName(filename)}`);
     const absolute = resolveStoredPath(relative);
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, buffer);
+    if (isZipDownload(buffer, filename, mimeType, row.sourceUrl) || (isZipBuffer(buffer) && !isOfficePackage(filename))) {
+      const children = await unpackZip(buffer);
+      for (const child of children) {
+        await saveUnpackedDocument(row.scopeType, row.scopeId, row.sourceUrl, child.path, child.filename, child.buffer);
+      }
+      await pool.query(
+        `UPDATE source_documents
+            SET filename = $2, storage_path = $3, file_size = $4, extracted_text = $5, page_count = NULL,
+                mime_type = 'application/zip', download_status = 'downloaded', download_error = NULL,
+                downloaded_at = now(), updated_at = now()
+          WHERE id = $1`,
+        [row.id, filename, relative, buffer.length, children.map((child) => child.path).join("\n")],
+      );
+      return row.id;
+    }
     let extractedText: string | null = null;
     let pageCount: number | null = null;
-    let mimeType = row.mimeType;
     let extractionError: string | null = null;
     try {
-      const extracted = await extractDocument(row.filename, row.mimeType, buffer);
-      extractedText = extracted.text;
+      const extracted = await extractDocument(filename, mimeType, buffer);
+      extractedText = extracted.text || null;
       pageCount = extracted.pageCount;
       mimeType = extracted.mimeType;
     } catch (error) {
@@ -252,11 +320,11 @@ export async function downloadSourceDocument(id: string) {
     }
     await pool.query(
       `UPDATE source_documents
-          SET storage_path = $2, file_size = $3, extracted_text = $4, page_count = $5,
-              mime_type = $6, download_status = 'downloaded', download_error = $7,
+          SET filename = $2, storage_path = $3, file_size = $4, extracted_text = $5, page_count = $6,
+              mime_type = $7, download_status = 'downloaded', download_error = $8,
               downloaded_at = now(), updated_at = now()
         WHERE id = $1`,
-      [row.id, relative, buffer.length, extractedText, pageCount, mimeType, extractionError],
+      [row.id, filename, relative, buffer.length, extractedText, pageCount, mimeType, extractionError],
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível transferir o documento.";
@@ -268,6 +336,54 @@ export async function downloadSourceDocument(id: string) {
     );
   }
   return row.id;
+}
+
+async function saveUnpackedDocument(
+  scopeType: string,
+  scopeId: string,
+  zipUrl: string,
+  entryPath: string,
+  filename: string,
+  buffer: Buffer,
+) {
+  const sourceUrl = childSourceUrl(zipUrl, entryPath);
+  const inserted = await pool.query<{ id: string }>(
+    `INSERT INTO source_documents (scope_type, scope_id, source_url, filename, mime_type, doc_kind)
+     VALUES ($1, $2, $3, $4, $5, 'pecas_procedimento')
+     ON CONFLICT (scope_type, scope_id, source_url) DO UPDATE SET
+       filename = EXCLUDED.filename,
+       mime_type = EXCLUDED.mime_type,
+       doc_kind = EXCLUDED.doc_kind,
+       updated_at = now()
+     RETURNING id::text`,
+    [scopeType, scopeId, sourceUrl, entryPath, mimeFor(filename)],
+  );
+  const id = inserted.rows[0]?.id;
+  if (!id) return;
+  const relative = path.join(scopeType, scopeId, `${id}-${safeName(filename)}`);
+  const absolute = resolveStoredPath(relative);
+  await mkdir(path.dirname(absolute), { recursive: true });
+  await writeFile(absolute, buffer);
+  let extractedText: string | null = null;
+  let pageCount: number | null = null;
+  let mimeType = mimeFor(filename);
+  let extractionError: string | null = null;
+  try {
+    const extracted = await extractDocument(filename, mimeType, buffer);
+    extractedText = extracted.text || null;
+    pageCount = extracted.pageCount;
+    mimeType = extracted.mimeType;
+  } catch (error) {
+    extractionError = error instanceof Error ? error.message : "Não foi possível extrair o texto do documento.";
+  }
+  await pool.query(
+    `UPDATE source_documents
+        SET storage_path = $2, file_size = $3, extracted_text = $4, page_count = $5,
+            mime_type = $6, download_status = 'downloaded', download_error = $7,
+            downloaded_at = now(), updated_at = now()
+      WHERE id = $1`,
+    [id, relative, buffer.length, extractedText, pageCount, mimeType, extractionError],
+  );
 }
 
 export async function downloadPendingDocuments(scopeType: "tender" | "contract", scopeId: string, limit = 8) {

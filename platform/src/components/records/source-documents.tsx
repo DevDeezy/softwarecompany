@@ -29,8 +29,17 @@ const KIND_LABEL: Record<string, string> = {
 
 function statusLabel(document: SourceDocument) {
   if (document.downloadStatus === "downloaded" && document.hasExtractedText) return "Disponível · IA ativa"
+  if (document.downloadStatus === "downloaded") return "Disponível"
   if (document.downloadStatus === "failed") return "Erro ao transferir"
   return "Por transferir"
+}
+
+function typeLabel(document: SourceDocument) {
+  const ext = document.filename.includes(".") ? document.filename.slice(document.filename.lastIndexOf(".") + 1).toUpperCase() : ""
+  if (ext) return ext
+  if (document.mimeType.includes("pdf")) return "PDF"
+  if (document.mimeType.includes("zip")) return "ZIP"
+  return "Ficheiro"
 }
 
 function sizeLabel(bytes: number | null) {
@@ -129,18 +138,19 @@ export function SourceDocumentsPanel({
                   <p className="text-sm font-medium text-[#0f172a]">{document.filename}</p>
                   <p className="text-xs text-[#64748b]">
                     {KIND_LABEL[document.docKind] ?? document.docKind}
+                    {` · ${typeLabel(document)}`}
                     {document.pageCount != null ? ` · ${document.pageCount} pág.` : ""}
                     {document.fileSize != null ? ` · ${sizeLabel(document.fileSize)}` : ""}
                   </p>
                   {document.downloadError ? <p className="mt-1 text-xs text-amber-700">{document.downloadError}</p> : null}
                 </div>
-                <span className={`rounded-full px-2 py-0.5 text-xs ${document.downloadStatus === "downloaded" && document.hasExtractedText ? "bg-[#dcfce7] text-[#15803d]" : document.downloadStatus === "failed" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${document.downloadStatus === "downloaded" ? "bg-[#dcfce7] text-[#15803d]" : document.downloadStatus === "failed" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
                   {statusLabel(document)}
                 </span>
               </div>
               {document.downloadStatus === "downloaded" ? (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => void openDocument(document, false)}>Abrir PDF</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void openDocument(document, false)}>Abrir</Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => void openDocument(document, true)}>Transferir</Button>
                 </div>
               ) : null}

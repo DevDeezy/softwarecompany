@@ -1,6 +1,78 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { discoverSourceDocuments, extractPdfText, isPdfBuffer } from "./source-documents.js";
+import { discoverSourceDocuments, extractDocument, extractPdfText, isPdfBuffer } from "./source-documents.js";
+import { childSourceUrl, unpackZip } from "./zip-archive.js";
+
+test("document discovery keeps AcinGov procedure piece links", () => {
+  const documents = discoverSourceDocuments({
+    piecesUrl: "https://www.acingov.pt/acingovprod/2/zonaPublica/zona_publica_c/donwloadProcedurePiece/MTE3OTM0MQ",
+  });
+  assert.equal(documents[0]?.docKind, "pecas_procedimento");
+});
+
+test("zip unpacking keeps safe files, skips junk and zip-slip, and extracts text", async () => {
+  const zip = storedZip([
+    ["pecas/caderno.txt", "Prazo de execução: 12 meses"],
+    ["pecas/anuncio.pdf", minimalPdf("Anuncio publico")],
+    ["__MACOSX/._caderno.txt", "junk"],
+    ["../evil.txt", "nao deve sair"],
+  ]);
+  const files = await unpackZip(zip);
+  assert.deepEqual(files.map((file) => file.path).sort(), ["pecas/anuncio.pdf", "pecas/caderno.txt"]);
+  const note = files.find((file) => file.path === "pecas/caderno.txt");
+  const pdf = files.find((file) => file.path === "pecas/anuncio.pdf");
+  const text = await extractDocument("caderno.txt", "text/plain", note!.buffer);
+  assert.match(text.text, /Prazo de execução/);
+  const pdfText = await extractDocument("anuncio.pdf", "application/pdf", pdf!.buffer);
+  assert.match(pdfText.text, /Anuncio publico/);
+  assert.equal(
+    childSourceUrl("https://example.test/pecas.zip", "pecas/caderno.txt"),
+    "https://example.test/pecas.zip#pecas/caderno.txt",
+  );
+});
+
+function storedZip(entries: [string, string | Buffer][]) {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of entries) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    const localFull = Buffer.concat([local, nameBuf, data]);
+    locals.push(localFull);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(Buffer.concat([central, nameBuf]));
+    offset += localFull.length;
+  }
+  const centralDir = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralDir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralDir, end]);
+}
+
+test("unpacked zip entry keys stay stable across repeats", () => {
+  const first = childSourceUrl("https://example.test/pecas.zip", "pecas/caderno.txt");
+  const second = childSourceUrl("https://example.test/pecas.zip", "pecas/caderno.txt");
+  assert.equal(first, second);
+  assert.equal(first, "https://example.test/pecas.zip#pecas/caderno.txt");
+});
 
 test("BASE documents become the official doc_documentos download URL", () => {
   const documents = discoverSourceDocuments({
