@@ -8,11 +8,22 @@ import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
 
+type RequiredDocument = { title: string; purpose?: string }
+type AttachItem = { title: string; vaultName?: string | null }
+
+type ChatAction = {
+  kind?: "offer_create" | "proposal_created"
+  proposalId?: string
+  documents?: RequiredDocument[]
+  attach?: AttachItem[]
+}
+
 type ChatMessage = {
   id: string
   role: "user" | "assistant"
   content: string
   createdAt?: string
+  metadata?: ChatAction | null
 }
 
 type ChatDocument = {
@@ -71,6 +82,10 @@ export function ContextChatDrawer({
   const [state, setState] = useState<ChatState | null>(null)
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [selected, setSelected] = useState<Record<string, boolean>>({})
+  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const [needsChoice, setNeedsChoice] = useState(false)
   const [error, setError] = useState("")
   const fileRef = useRef<HTMLInputElement>(null)
   const base = scope === "tender"
@@ -93,6 +108,7 @@ export function ContextChatDrawer({
     const text = message.trim()
     if (!text || pending) return
     setPending(true)
+    setCreating(/\b(cria|criar|create|gera|gerar)\b/i.test(text))
     setError("")
     try {
       await chatRequest(base, { method: "POST", body: JSON.stringify({ message: text }) })
@@ -103,6 +119,39 @@ export function ContextChatDrawer({
       await reload().catch(() => undefined)
     } finally {
       setPending(false)
+      setCreating(false)
+    }
+  }
+
+  async function createProposal(documents: RequiredDocument[], mode?: "add" | "new") {
+    if (scope === "proposal" || creating) return
+    setCreating(true)
+    setError("")
+    try {
+      const result = await chatRequest<{
+        needsChoice?: boolean
+        existingTitle?: string
+        proposalId?: string
+        documents?: RequiredDocument[]
+      }>(`/api/v1/assistant/${scope}/${encodeURIComponent(id)}/create-proposal`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode,
+          documents: documents.map((document) => ({ title: document.title, purpose: document.purpose ?? "" })),
+        }),
+      })
+      if (result.needsChoice && !mode) {
+        setNeedsChoice(true)
+        setError(`Já existe a proposta «${result.existingTitle ?? ""}». Escolha adicionar os documentos em falta ou criar uma nova.`)
+        return
+      }
+      setConfirmFor(null)
+      setNeedsChoice(false)
+      await reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Não foi possível criar a proposta.")
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -256,6 +305,50 @@ export function ContextChatDrawer({
                     </span>
                     <div className={message.role === "user" ? "max-w-[85%] rounded-2xl bg-[#2563eb] px-3 py-2 text-sm text-white" : "max-w-[85%] rounded-2xl bg-[#f8fafc] px-3 py-2 text-sm text-[#0f172a]"}>
                       <MessageBody text={message.content} />
+                      {message.role === "assistant" && message.metadata?.kind === "offer_create" && scope !== "proposal" ? (
+                        <div className="mt-2 rounded-lg border border-[#dbeafe] bg-white p-2">
+                          {confirmFor === message.id ? (
+                            <div className="flex flex-col gap-1">
+                              {(message.metadata.documents ?? []).map((document) => (
+                                <label key={document.title} className="flex items-start gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected[document.title] !== false}
+                                    onChange={(event) => setSelected((current) => ({ ...current, [document.title]: event.target.checked }))}
+                                  />
+                                  <span>{document.title}</span>
+                                </label>
+                              ))}
+                              <button
+                                type="button"
+                                className="mt-1 rounded-md bg-[#2563eb] px-2 py-1 text-xs text-white"
+                                disabled={creating}
+                                onClick={() => {
+                                  const documents = (message.metadata?.documents ?? []).filter((document) => selected[document.title] !== false)
+                                  void createProposal(documents)
+                                }}
+                              >
+                                Criar proposta com estes documentos
+                              </button>
+                              {needsChoice ? (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  <button type="button" className="rounded-md border px-2 py-1 text-xs" onClick={() => void createProposal((message.metadata?.documents ?? []).filter((document) => selected[document.title] !== false), "add")}>Adicionar à proposta existente</button>
+                                  <button type="button" className="rounded-md border px-2 py-1 text-xs" onClick={() => void createProposal((message.metadata?.documents ?? []).filter((document) => selected[document.title] !== false), "new")}>Criar nova proposta</button>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <button type="button" className="text-xs font-medium text-[#1d4ed8] underline" onClick={() => setConfirmFor(message.id)}>
+                              Criar estes documentos
+                            </button>
+                          )}
+                        </div>
+                      ) : null}
+                      {message.role === "assistant" && message.metadata?.kind === "proposal_created" && message.metadata.proposalId ? (
+                        <a className="mt-2 inline-flex rounded-md bg-[#2563eb] px-2 py-1 text-xs text-white" href={`/propostas/ver/?id=${encodeURIComponent(message.metadata.proposalId)}`}>
+                          Abrir proposta
+                        </a>
+                      ) : null}
                       {message.createdAt ? <p className={message.role === "user" ? "mt-1 text-[10px] text-white/70" : "mt-1 text-[10px] text-[#64748b]"}>{formatTime(message.createdAt)}</p> : null}
                       {message.role === "assistant" && canInsert && onInsert ? (
                         <button type="button" className="mt-2 text-xs underline" onClick={() => onInsert(message.content)}>
@@ -266,7 +359,7 @@ export function ContextChatDrawer({
                   </li>
                 ))}
               </ol>
-              {pending ? <p className="text-sm text-muted-foreground">A consultar o modelo…</p> : null}
+              {pending || creating ? <p className="text-sm text-muted-foreground">{creating ? "A criar os documentos…" : "A consultar o modelo…"}</p> : null}
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
             </div>
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { canReadProposals, requireUser } from "./auth.js";
+import { canReadProposals, canWriteProposals, requireUser } from "./auth.js";
+import { createProposalFromChat, detectCreateIntent, extractRequiredDocuments } from "./proposal-from-chat.js";
 import {
   assembleContractContext,
   assembleProposalContext,
@@ -51,19 +52,68 @@ export function registerAssistantRoutes(app: FastifyInstance) {
   app.post("/api/v1/tenders/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await tenderScope((request.params as { id: string }).id, reply);
     if (!scope) return;
-    return answer(request.authUser!.companyId, scope, request.body, reply);
+    return answer(request.authUser!, scope, request.body, reply);
   });
 
   app.post("/api/v1/contracts/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await contractScope((request.params as { id: string }).id, reply);
     if (!scope) return;
-    return answer(request.authUser!.companyId, scope, request.body, reply);
+    return answer(request.authUser!, scope, request.body, reply);
   });
 
   app.post("/api/v1/proposals/:id/chat", { preHandler: requireUser }, async (request, reply) => {
     const scope = await proposalScope(request.authUser!, (request.params as { id: string }).id, reply);
     if (!scope) return;
-    return answer(request.authUser!.companyId, scope, request.body, reply);
+    return answer(request.authUser!, scope, request.body, reply);
+  });
+
+  const createLimit = { config: { rateLimit: { max: 8, timeWindow: "1 minute" } } };
+  app.post("/api/v1/assistant/:contextType/:contextId/create-proposal", { preHandler: requireUser, ...createLimit }, async (request, reply) => {
+    const user = request.authUser!;
+    if (!canWriteProposals(user)) {
+      return reply.code(403).send({ error: "plan", message: "As propostas estão incluídas a partir do plano Plus." });
+    }
+    const params = request.params as { contextType: string; contextId: string };
+    if (params.contextType !== "tender" && params.contextType !== "contract") {
+      return reply.code(400).send({ error: "invalid", message: "Só é possível criar a proposta a partir de um concurso ou contrato." });
+    }
+    const scope = params.contextType === "tender"
+      ? await tenderScope(params.contextId, reply)
+      : await contractScope(params.contextId, reply);
+    if (!scope || (scope.scopeType !== "tender" && scope.scopeType !== "contract")) return;
+    const parsed = z.object({
+      mode: z.enum(["add", "new"]).optional(),
+      documents: z.array(z.object({
+        title: z.string().trim().min(1).max(160),
+        purpose: z.string().trim().max(300).optional(),
+      })).max(12).optional(),
+    }).safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Pedido de criação inválido." });
+    try {
+      const result = await createProposalFromChat({
+        companyId: user.companyId,
+        userId: user.id,
+        scopeType: scope.scopeType,
+        scopeId: scope.scopeId,
+        mode: parsed.data.mode,
+        documents: parsed.data.documents?.map((document) => ({ title: document.title, purpose: document.purpose ?? "" })),
+      });
+      if (result.status !== 200) return reply.code(result.status).send(result.body);
+      if ("needsChoice" in result.body) return result.body;
+      const assistantMessage = await insertMessage(
+        user.companyId,
+        scope,
+        "assistant",
+        result.body.message,
+        null,
+        null,
+        { kind: "proposal_created", proposalId: result.body.proposalId, documents: result.body.documents, attach: result.body.attach },
+      );
+      return { ...result.body, assistantMessage };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível criar a proposta.";
+      return reply.code(502).send({ error: "provider", message });
+    }
   });
 
   app.delete("/api/v1/tenders/:id/chat", { preHandler: requireUser }, async (request, reply) => {
@@ -159,7 +209,7 @@ async function chatState(companyId: string, scope: Scope) {
   const config = resolveProvider();
   const [messages, documents] = await Promise.all([
     pool.query(
-      `SELECT id::text, role, content, provider, model, created_at AS "createdAt"
+      `SELECT id::text, role, content, provider, model, metadata, created_at AS "createdAt"
          FROM assistant_messages
         WHERE company_id = $1 AND scope_type = $2 AND scope_id = $3
         ORDER BY created_at`,
@@ -198,7 +248,8 @@ async function sourceDocumentsForScope(scope: Scope) {
   return tenderId ? listSourceDocuments("tender", tenderId) : [];
 }
 
-async function answer(companyId: string, scope: Scope, body: unknown, reply: FastifyReply) {
+async function answer(user: AuthUser, scope: Scope, body: unknown, reply: FastifyReply) {
+  const companyId = user.companyId;
   const parsed = chatBody.safeParse(body);
   if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Escreva uma pergunta." });
   const config = resolveProvider();
@@ -222,12 +273,55 @@ async function answer(companyId: string, scope: Scope, body: unknown, reply: Fas
   );
   const turns = history.rows.reverse();
   try {
+    if ((scope.scopeType === "tender" || scope.scopeType === "contract") && canWriteProposals(user)) {
+      const intent = await detectCreateIntent(config, turns);
+      if (intent === "create_proposal") {
+        let result = await createProposalFromChat({
+          companyId,
+          userId: user.id,
+          scopeType: scope.scopeType,
+          scopeId: scope.scopeId,
+        });
+        if (result.status === 200 && "needsChoice" in result.body) {
+          result = await createProposalFromChat({
+            companyId,
+            userId: user.id,
+            scopeType: scope.scopeType,
+            scopeId: scope.scopeId,
+            mode: "add",
+            documents: result.body.documents,
+          });
+        }
+        if (result.status !== 200 || "needsChoice" in result.body) {
+          const message = "message" in result.body ? String(result.body.message) : "Não foi possível criar a proposta.";
+          const assistantMessage = await insertMessage(companyId, scope, "assistant", message, config.provider, config.model);
+          return { userMessage, assistantMessage, provider: config.provider, model: config.model };
+        }
+        const assistantMessage = await insertMessage(
+          companyId,
+          scope,
+          "assistant",
+          result.body.message,
+          config.provider,
+          config.model,
+          { kind: "proposal_created", proposalId: result.body.proposalId, documents: result.body.documents, attach: result.body.attach },
+        );
+        return { userMessage, assistantMessage, provider: config.provider, model: config.model, proposalId: result.body.proposalId };
+      }
+    }
     const replyText = await completeChat(
       config,
       `${SYSTEM_PROMPT}\n\nContexto:\n${assembled.context}`,
       turns,
     );
-    const assistantMessage = await insertMessage(companyId, scope, "assistant", replyText, config.provider, config.model);
+    let metadata: Record<string, unknown> | null = null;
+    if (scope.scopeType === "tender" || scope.scopeType === "contract") {
+      const extracted = await extractRequiredDocuments(config, assembled.context, [...turns, { role: "assistant", content: replyText }]);
+      if (extracted.create.length > 0) {
+        metadata = { kind: "offer_create", documents: extracted.create, attach: extracted.attach };
+      }
+    }
+    const assistantMessage = await insertMessage(companyId, scope, "assistant", replyText, config.provider, config.model, metadata);
     return { userMessage, assistantMessage, provider: config.provider, model: config.model };
   } catch (error) {
     const message = error instanceof Error ? error.message : "O modelo não respondeu.";
@@ -242,12 +336,13 @@ async function insertMessage(
   content: string,
   provider: string | null,
   model: string | null,
+  metadata: Record<string, unknown> | null = null,
 ) {
   const created = await pool.query(
-    `INSERT INTO assistant_messages (company_id, scope_type, scope_id, role, content, provider, model)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id::text, role, content, provider, model, created_at AS "createdAt"`,
-    [companyId, scope.scopeType, scope.scopeId, role, content, provider, model],
+    `INSERT INTO assistant_messages (company_id, scope_type, scope_id, role, content, provider, model, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+     RETURNING id::text, role, content, provider, model, metadata, created_at AS "createdAt"`,
+    [companyId, scope.scopeType, scope.scopeId, role, content, provider, model, metadata ? JSON.stringify(metadata) : null],
   );
   return created.rows[0];
 }

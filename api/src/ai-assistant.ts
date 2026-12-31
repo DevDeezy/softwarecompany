@@ -133,7 +133,8 @@ async function completeGemini(model: string, system: string, turns: ChatTurn[], 
 }
 
 async function completeOpenAi(model: string, system: string, turns: ChatTurn[], fetchImpl: typeof fetch, env: Env, options: CompleteOptions) {
-  const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
+  const base = (env.OPENAI_BASE_URL ?? "https://api.openai.com").replace(/\/$/, "");
+  const response = await fetchImpl(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

@@ -1,6 +1,6 @@
-:HL["/softwarecompany/platform/_next/static/chunks/2ai0zol7zy8h_.css","style"]
+:HL["/softwarecompany/platform/_next/static/chunks/3xhqa5kq9dm9n.css","style"]
 :HL["/softwarecompany/platform/_next/static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
 3:[["children",{"s":"__PAGE__","h":160}]]
 2:[["children",{"s":"painel","h":96,"c":"$Q3"}]]
 1:[["children",{"s":"(app)","h":96,"c":"$Q2"}]]
-0:{"b":"voavPXgdyjqG0bWov8u8k","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"EzbRSnC7sCr_8HlmoJvU5","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

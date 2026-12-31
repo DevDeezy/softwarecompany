@@ -161,6 +161,7 @@ export async function generateProposalContent(
   proposalId: string,
   authorId: string,
   request: GenerateRequest,
+  complete: typeof completeChat = completeChat,
 ) {
   const config = resolveProvider();
   if (!config.configured) {
@@ -194,7 +195,7 @@ export async function generateProposalContent(
     request.instructions?.trim() ? `Instruções adicionais: ${request.instructions.trim()}` : "",
   ].filter(Boolean).join("\n");
 
-  const raw = await completeChat(
+  const raw = await complete(
     config,
     `${prompt}\n\nContexto:\n${assembled.context}`,
     [{ role: "user", content: "Gera o JSON pedido." }],
