@@ -12,10 +12,22 @@ import {
   unpackZip,
   zipEntryFromHtml,
 } from "./zip-archive.js";
+import {
+  CookieSession,
+  decideHtmlPlatform,
+  detectProcurementPlatform,
+  externalPlatformMessage,
+  fetchPublic,
+  parseVortalDocumentList,
+  parseVortalTenderInfo,
+  requiresLoginMessage,
+  vortalNoticeId,
+  vortalPublicKey,
+  type PublicPlatformFile,
+} from "./platform-documents.js";
 
 export const MAX_SOURCE_FILE_BYTES = 200 * 1024 * 1024;
 const BASE_RESULTS = "https://www.base.gov.pt/Base4/pt/resultados/";
-const USER_AGENT = "Portico/1.0 (+https://www.diogomendes.me)";
 
 export type DiscoveredDocument = {
   sourceUrl: string;
@@ -46,7 +58,8 @@ export function isPdfBuffer(buffer: Buffer) {
   return buffer.subarray(0, 5).toString("latin1") === "%PDF-";
 }
 
-export function looksLikeHtml(buffer: Buffer) {
+export function looksLikeHtml(buffer: Buffer, contentType = "") {
+  if (contentType.toLowerCase().includes("text/html")) return true;
   const head = buffer.subarray(0, 200).toString("utf8").trim().toLowerCase();
   return head.startsWith("<!doctype html") || head.startsWith("<html") || head.includes("<html");
 }
@@ -174,8 +187,8 @@ export async function upsertDiscoveredDocuments(
       `INSERT INTO source_documents (scope_type, scope_id, source_url, filename, mime_type, doc_kind)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (scope_type, scope_id, source_url) DO UPDATE SET
-         filename = EXCLUDED.filename,
-         mime_type = EXCLUDED.mime_type,
+         filename = CASE WHEN source_documents.download_status = 'downloaded' THEN source_documents.filename ELSE EXCLUDED.filename END,
+         mime_type = CASE WHEN source_documents.download_status = 'downloaded' THEN source_documents.mime_type ELSE EXCLUDED.mime_type END,
          doc_kind = EXCLUDED.doc_kind,
          updated_at = now()`,
       [scopeType, scopeId, document.sourceUrl, document.filename, document.mimeType, document.docKind],
@@ -256,35 +269,35 @@ export async function downloadSourceDocument(id: string) {
   const row = current.rows[0];
   if (!row) return null;
   try {
+    const session = new CookieSession();
     await politeDelay(row.sourceUrl);
-    let response = await fetch(row.sourceUrl, {
-      headers: { "user-agent": USER_AGENT, accept: "application/pdf,application/zip,text/plain,*/*;q=0.8" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(180_000),
-    });
+    let response = await fetchPublic(row.sourceUrl, session, "application/pdf,application/zip,text/html,text/plain,*/*;q=0.8");
     if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
     let length = Number(response.headers.get("content-length") ?? 0);
     if (length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 200 MB.");
     let buffer = Buffer.from(await response.arrayBuffer());
     let filename = filenameFromDisposition(response.headers.get("content-disposition"), row.filename);
     let mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || row.mimeType;
-    if (looksLikeHtml(buffer)) {
-      const nextUrl = zipEntryFromHtml(buffer.toString("utf8"), response.url || row.sourceUrl);
-      if (!nextUrl) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
-      await politeDelay(nextUrl);
-      response = await fetch(nextUrl, {
-        headers: { "user-agent": USER_AGENT, accept: "application/pdf,application/zip,*/*;q=0.8" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(180_000),
-      });
-      if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
-      buffer = Buffer.from(await response.arrayBuffer());
-      filename = filenameFromDisposition(response.headers.get("content-disposition"), filename);
-      mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || mimeType;
+    if (looksLikeHtml(buffer, mimeType)) {
+      const html = buffer.toString("utf8");
+      const pageUrl = response.url || row.sourceUrl;
+      const nextUrl = zipEntryFromHtml(html, pageUrl);
+      if (nextUrl) {
+        await politeDelay(nextUrl);
+        response = await fetchPublic(nextUrl, session, "application/pdf,application/zip,*/*;q=0.8");
+        if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
+        buffer = Buffer.from(await response.arrayBuffer());
+        filename = filenameFromDisposition(response.headers.get("content-disposition"), filename);
+        mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || mimeType;
+      } else if (await storePlatformPage(row, pageUrl, html, session)) {
+        return row.id;
+      } else {
+        throw new Error("A fonte devolveu uma página HTML em vez do documento.");
+      }
     }
     if (buffer.length === 0) throw new Error("A fonte devolveu um ficheiro vazio.");
     if (buffer.length > MAX_SOURCE_FILE_BYTES) throw new Error("O ficheiro excede 200 MB.");
-    if (looksLikeHtml(buffer)) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
+    if (looksLikeHtml(buffer, mimeType)) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
     const expectsPdf = (row.mimeType === "application/pdf" || row.filename.toLowerCase().endsWith(".pdf") || /ext=\.pdf/i.test(row.sourceUrl))
       && !isZipDownload(buffer, filename, mimeType, row.sourceUrl);
     if (expectsPdf && !isPdfBuffer(buffer)) throw new Error("O ficheiro transferido não começa por %PDF-.");
@@ -327,6 +340,15 @@ export async function downloadSourceDocument(id: string) {
       [row.id, filename, relative, buffer.length, extractedText, pageCount, mimeType, extractionError],
     );
   } catch (error) {
+    if (error instanceof PlatformLoginError) {
+      const platform = detectProcurementPlatform(row.sourceUrl);
+      await markPlatformStatus(
+        row.id,
+        "requires_login",
+        platform ? requiresLoginMessage(platform) : "Disponível apenas na plataforma (requer conta de fornecedor)",
+      );
+      return row.id;
+    }
     const message = error instanceof Error ? error.message : "Não foi possível transferir o documento.";
     await pool.query(
       `UPDATE source_documents
@@ -336,6 +358,153 @@ export async function downloadSourceDocument(id: string) {
     );
   }
   return row.id;
+}
+
+async function storePlatformPage(
+  row: { id: string; scopeType: string; scopeId: string; sourceUrl: string },
+  pageUrl: string,
+  html: string,
+  session: CookieSession,
+) {
+  const platform = detectProcurementPlatform(pageUrl) ?? detectProcurementPlatform(row.sourceUrl);
+  let files: PublicPlatformFile[] = [];
+  if (platform?.id === "vortal") {
+    const resolved = await resolveVortalFiles(pageUrl || row.sourceUrl, session);
+    if (resolved.kind === "requires_login") {
+      await markPlatformStatus(row.id, "requires_login", resolved.message);
+      return true;
+    }
+    files = resolved.files;
+  }
+  if (files.length === 0) {
+    const decision = decideHtmlPlatform(pageUrl || row.sourceUrl, html);
+    files = decision.kind === "files" ? decision.files : [];
+  }
+  if (files.length > 0) {
+    const saved = await savePlatformFiles(row, files, session);
+    if (saved === 0) throw new Error("A fonte devolveu uma página HTML em vez do documento.");
+    await pool.query(
+      `UPDATE source_documents
+          SET filename = 'Peças do procedimento', mime_type = 'text/plain', storage_path = NULL,
+              file_size = NULL, extracted_text = $2, page_count = NULL,
+              download_status = 'downloaded', download_error = NULL,
+              downloaded_at = now(), updated_at = now()
+        WHERE id = $1`,
+      [row.id, files.map((file) => file.filename).join("\n")],
+    );
+    return true;
+  }
+  const decision = decideHtmlPlatform(pageUrl || row.sourceUrl, html);
+  if (decision.kind === "requires_login" || decision.kind === "external_platform") {
+    await markPlatformStatus(row.id, decision.kind, decision.message);
+    return true;
+  }
+  if (platform) {
+    await markPlatformStatus(row.id, "external_platform", externalPlatformMessage(platform));
+    return true;
+  }
+  return false;
+}
+
+async function resolveVortalFiles(pageUrl: string, session: CookieSession) {
+  const origin = new URL(pageUrl).origin;
+  const key = vortalPublicKey(pageUrl);
+  let noticeId = vortalNoticeId(pageUrl);
+  let files: PublicPlatformFile[] = [];
+  if (key) {
+    const infoUrl = `${origin}/public/api/PublicTenderDocuments/GetPublicTenderInformation?uniqueIdentifierEncrypted=${encodeURIComponent(key)}&languageCode=pt`;
+    await politeDelay(infoUrl);
+    const response = await fetchPublic(infoUrl, session, "application/json");
+    if (response.status === 401 || response.status === 403) {
+      return { kind: "requires_login" as const, message: requiresLoginMessage({ id: "vortal", name: "Vortal" }), files };
+    }
+    if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
+    const info = parseVortalTenderInfo(await response.json());
+    files = info.files;
+    if (files.length === 0 && info.downloadAllUrl) {
+      files = [{ filename: "pecas_procedimento.zip", downloadUrl: info.downloadAllUrl }];
+    }
+    if (info.noticeUrl) noticeId = vortalNoticeId(info.noticeUrl) ?? noticeId;
+  }
+  if (files.length === 0 && noticeId) {
+    const docsUrl = `${origin}/public/api/ContractNoticeDetail/GetContractNoticeDocuments?contractNoticeUId=${encodeURIComponent(noticeId)}`;
+    await politeDelay(docsUrl);
+    const response = await fetchPublic(docsUrl, session, "application/json");
+    if (response.status === 401 || response.status === 403) {
+      return { kind: "requires_login" as const, message: requiresLoginMessage({ id: "vortal", name: "Vortal" }), files };
+    }
+    if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
+    files = parseVortalDocumentList(await response.json());
+  }
+  return { kind: "files" as const, message: "", files };
+}
+
+async function savePlatformFiles(
+  row: { scopeType: string; scopeId: string; sourceUrl: string },
+  files: PublicPlatformFile[],
+  session: CookieSession,
+) {
+  let saved = 0;
+  const used = new Set<string>();
+  for (const file of files) {
+    const filename = uniqueFilename(file.filename, used);
+    await politeDelay(file.downloadUrl);
+    const response = await fetchPublic(file.downloadUrl, session, "application/pdf,application/zip,*/*;q=0.8");
+    if (!response.ok) throw new Error(`A fonte respondeu HTTP ${response.status}.`);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream";
+    if (buffer.length === 0 || buffer.length > MAX_SOURCE_FILE_BYTES) {
+      throw new Error(buffer.length === 0 ? "A fonte devolveu um ficheiro vazio." : "O ficheiro excede 200 MB.");
+    }
+    if (looksLikeHtml(buffer, mimeType)) {
+      if (htmlNeedsLogin(buffer.toString("utf8"))) {
+        throw new PlatformLoginError();
+      }
+      continue;
+    }
+    const storedName = filenameFromDisposition(response.headers.get("content-disposition"), filename);
+    await saveUnpackedDocument(row.scopeType, row.scopeId, row.sourceUrl, storedName, storedName, buffer);
+    saved += 1;
+    if (isZipDownload(buffer, storedName, mimeType, file.downloadUrl) || (isZipBuffer(buffer) && !isOfficePackage(storedName))) {
+      const children = await unpackZip(buffer);
+      for (const child of children) {
+        await saveUnpackedDocument(row.scopeType, row.scopeId, `${row.sourceUrl}#${storedName}`, child.path, child.filename, child.buffer);
+      }
+    }
+  }
+  return saved;
+}
+
+function uniqueFilename(filename: string, used: Set<string>) {
+  const clean = filename.replace(/[\\/]+/g, "_").trim() || "documento";
+  if (!used.has(clean)) {
+    used.add(clean);
+    return clean;
+  }
+  let index = 2;
+  while (used.has(`${clean}-${index}`)) index += 1;
+  const next = `${clean}-${index}`;
+  used.add(next);
+  return next;
+}
+
+function htmlNeedsLogin(html: string) {
+  return /<input[^>]+type=["']password["']/i.test(html);
+}
+
+class PlatformLoginError extends Error {
+  constructor() {
+    super("requires_login");
+  }
+}
+
+async function markPlatformStatus(id: string, status: "requires_login" | "external_platform", message: string) {
+  await pool.query(
+    `UPDATE source_documents
+        SET download_status = $2, download_error = $3, storage_path = NULL, updated_at = now()
+      WHERE id = $1`,
+    [id, status, message],
+  );
 }
 
 async function saveUnpackedDocument(
@@ -389,7 +558,7 @@ async function saveUnpackedDocument(
 export async function downloadPendingDocuments(scopeType: "tender" | "contract", scopeId: string, limit = 8) {
   const pending = await pool.query<{ id: string }>(
     `SELECT id::text FROM source_documents
-      WHERE scope_type = $1 AND scope_id = $2 AND download_status IN ('pending', 'failed')
+      WHERE scope_type = $1 AND scope_id = $2 AND download_status IN ('pending', 'failed', 'requires_login', 'external_platform')
       ORDER BY created_at
       LIMIT $3`,
     [scopeType, scopeId, limit],

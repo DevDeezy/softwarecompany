@@ -28,10 +28,24 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 function statusLabel(document: SourceDocument) {
+  if (document.downloadStatus === "requires_login") return "Requer conta"
+  if (document.downloadStatus === "external_platform") return "Na plataforma"
   if (document.downloadStatus === "downloaded" && document.hasExtractedText) return "Disponível · IA ativa"
   if (document.downloadStatus === "downloaded") return "Disponível"
   if (document.downloadStatus === "failed") return "Erro ao transferir"
   return "Por transferir"
+}
+
+function statusClass(document: SourceDocument) {
+  if (document.downloadStatus === "downloaded") return "bg-[#dcfce7] text-[#15803d]"
+  if (document.downloadStatus === "failed") return "bg-amber-50 text-amber-800"
+  if (document.downloadStatus === "requires_login" || document.downloadStatus === "external_platform") return "bg-slate-100 text-slate-700"
+  return "bg-slate-100 text-slate-600"
+}
+
+function platformOpenLabel(document: SourceDocument) {
+  if (document.downloadStatus === "requires_login" && /vortal/i.test(document.sourceUrl)) return "Abrir na Vortal"
+  return "Abrir"
 }
 
 function typeLabel(document: SourceDocument) {
@@ -148,16 +162,26 @@ export function SourceDocumentsPanel({
                     {document.pageCount != null ? ` · ${document.pageCount} pág.` : ""}
                     {document.fileSize != null ? ` · ${sizeLabel(document.fileSize)}` : ""}
                   </p>
-                  {document.downloadError ? <p className="mt-1 text-xs text-amber-700">{document.downloadError}</p> : null}
+                  {document.downloadStatus === "failed" && document.downloadError ? <p className="mt-1 text-xs text-amber-700">{document.downloadError}</p> : null}
+                  {document.downloadStatus === "requires_login" || document.downloadStatus === "external_platform" ? (
+                    <p className="mt-1 text-xs text-[#475569]">{document.downloadError}</p>
+                  ) : null}
                 </div>
-                <span className={`rounded-full px-2 py-0.5 text-xs ${document.downloadStatus === "downloaded" ? "bg-[#dcfce7] text-[#15803d]" : document.downloadStatus === "failed" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${statusClass(document)}`}>
                   {statusLabel(document)}
                 </span>
               </div>
-              {document.downloadStatus === "downloaded" ? (
+              {document.downloadStatus === "downloaded" && document.fileSize != null ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => void openDocument(document, false)}>Abrir</Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => void openDocument(document, true)}>Transferir</Button>
+                </div>
+              ) : null}
+              {document.downloadStatus === "requires_login" || document.downloadStatus === "external_platform" ? (
+                <div className="mt-2">
+                  <a href={document.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-md border border-[#e2e8f0] px-3 text-sm text-[#0f172a]">
+                    {platformOpenLabel(document)}
+                  </a>
                 </div>
               ) : null}
             </li>
