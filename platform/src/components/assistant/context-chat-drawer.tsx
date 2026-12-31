@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Bot, Paperclip, Send, Sparkles, X } from "lucide-react"
 import { generateProposalAi } from "@/lib/remote-api"
@@ -68,6 +68,16 @@ const CONTRACT_PROMPTS = [
   "Que empresas participaram e ganharam?",
 ]
 
+const SUGGESTIONS_HIDDEN_KEY = "portico.chatSuggestionsHidden"
+
+function storedSuggestionsHidden() {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(SUGGESTIONS_HIDDEN_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
 export function ContextChatDrawer({
   scope,
   id,
@@ -131,6 +141,7 @@ export function ContextChatDrawer({
   const [thinking, setThinking] = useState<string | null>(null)
   const [tab, setTab] = useState<"chat" | "sugestoes">("chat")
   const [preview, setPreview] = useState<{ plan: InsertPlan; removed: string } | null>(null)
+  const [suggestionsHidden, setSuggestionsHidden] = useState(storedSuggestionsHidden)
   const base = scope === "tender"
     ? `/api/v1/tenders/${encodeURIComponent(id)}/chat`
     : scope === "contract"
@@ -142,26 +153,70 @@ export function ContextChatDrawer({
     setState(next)
   }
 
-  useEffect(() => {
-    if (!open && layout !== "docked") return
-    reload().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Não foi possível abrir o assistente."))
-  }, [open, base, layout])
-
-  useEffect(() => {
-    scrollToLatest()
-  }, [state?.messages.length, optimistic.length, thinking])
-
   function rememberBottom() {
     const node = scrollerRef.current
     if (!node) return
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 56
   }
 
-  function scrollToLatest() {
-    if (!stickToBottom.current) return
+  function scrollToLatest(force = false) {
+    if (!force && !stickToBottom.current) return
     const node = scrollerRef.current
     if (node) node.scrollTop = node.scrollHeight
   }
+
+  function hideSuggestions() {
+    setSuggestionsHidden(true)
+    window.localStorage.setItem(SUGGESTIONS_HIDDEN_KEY, "1")
+  }
+
+  function showSuggestions() {
+    setSuggestionsHidden(false)
+    window.localStorage.setItem(SUGGESTIONS_HIDDEN_KEY, "0")
+  }
+
+  useEffect(() => {
+    if (!open && layout !== "docked") return
+    reload().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Não foi possível abrir o assistente."))
+  }, [open, base, layout])
+
+  useLayoutEffect(() => {
+    if (!open || tab !== "chat") return
+    stickToBottom.current = true
+    scrollToLatest(true)
+    const frame = window.requestAnimationFrame(() => {
+      scrollToLatest(true)
+      window.requestAnimationFrame(() => scrollToLatest(true))
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [open, tab])
+
+  useLayoutEffect(() => {
+    if (!open || tab !== "chat") return
+    scrollToLatest()
+    const frame = window.requestAnimationFrame(() => scrollToLatest())
+    return () => window.cancelAnimationFrame(frame)
+  }, [open, tab, state, state?.messages.length, optimistic.length, thinking])
+
+  useEffect(() => {
+    if (!open || tab !== "chat") return
+    const node = scrollerRef.current
+    if (!node) return
+    const keepLatest = () => {
+      if (stickToBottom.current) scrollToLatest()
+    }
+    const observer = new ResizeObserver(keepLatest)
+    observer.observe(node)
+    for (const child of Array.from(node.children)) observer.observe(child)
+    const images = [...node.querySelectorAll("img")]
+    for (const image of images) image.addEventListener("load", keepLatest)
+    const timeout = window.setTimeout(keepLatest, 160)
+    return () => {
+      observer.disconnect()
+      for (const image of images) image.removeEventListener("load", keepLatest)
+      window.clearTimeout(timeout)
+    }
+  }, [open, tab, state?.messages.length, optimistic.length, thinking])
 
   function pushOptimistic(content: string) {
     const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -603,8 +658,8 @@ export function ContextChatDrawer({
                   ))}
                 </ul>
               ) : null}
-              {tab === "chat" && ((state?.messages ?? []).length > 0 || optimistic.length > 0) ? (
-                <div className="mb-2 flex flex-wrap gap-1">
+              {tab === "chat" && ((state?.messages ?? []).length > 0 || optimistic.length > 0) && !suggestionsHidden ? (
+                <div className="mb-2 flex flex-wrap items-center gap-1">
                   {prompts.map((prompt) => (
                     <button key={prompt} type="button" className="rounded-full bg-[#eff6ff] px-2 py-1 text-[11px] text-[#1d4ed8]" onClick={() => {
                       if (prompt === "Gerar o documento de proposta") { void generateActiveDocument(); return }
@@ -612,6 +667,14 @@ export function ContextChatDrawer({
                       void send(prompt)
                     }}>{prompt}</button>
                   ))}
+                  <button
+                    type="button"
+                    className="grid size-6 place-items-center rounded-full text-[#64748b] hover:bg-[#f1f5f9]"
+                    aria-label="Fechar sugestões"
+                    onClick={hideSuggestions}
+                  >
+                    <X className="size-3.5" />
+                  </button>
                 </div>
               ) : null}
               {preview && onInsert ? (
@@ -631,6 +694,17 @@ export function ContextChatDrawer({
                 <button type="button" className="grid size-9 place-items-center rounded-md text-[#64748b]" aria-label="Anexar ficheiro" onClick={() => fileRef.current?.click()}>
                   <Paperclip className="size-4" />
                 </button>
+                {suggestionsHidden && tab === "chat" && ((state?.messages ?? []).length > 0 || optimistic.length > 0) ? (
+                  <button
+                    type="button"
+                    className="grid size-9 place-items-center rounded-md text-[#2563eb]"
+                    aria-label="Mostrar sugestões"
+                    title="Mostrar sugestões"
+                    onClick={showSuggestions}
+                  >
+                    <Sparkles className="size-4" />
+                  </button>
+                ) : null}
                 <input
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}

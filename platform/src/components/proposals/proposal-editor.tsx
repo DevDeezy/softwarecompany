@@ -445,16 +445,7 @@ export function ProposalEditor({ id }: { id: string }) {
                 <span className="min-w-0 truncate">{document.title}</span>
               </button>
               {canEdit && activeDocument?.id === document.id ? (
-                <div className="flex flex-col gap-1 px-1 py-1">
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center gap-1 rounded-full border border-[#185abd] px-2 py-1 text-xs font-medium text-[#185abd]"
-                    onClick={() => startFill(document.id)}
-                  >
-                    <MessageCircle className="size-3.5" />
-                    Preencher com IA (perguntas)
-                  </button>
-                  <div className="flex gap-2 px-1">
+                <div className="flex gap-2 px-1 py-1">
                   <button type="button" className="text-xs underline" onClick={() => {
                     const title = window.prompt("Novo título", document.title)?.trim()
                     if (!title) return
@@ -473,7 +464,6 @@ export function ProposalEditor({ id }: { id: string }) {
                     setActive(nextDocs[index]?.id ?? nextDocs[index - 1]?.id ?? nextDocs[0]?.id ?? "")
                     setDirty(true)
                   }}>Remover</button>
-                  </div>
                 </div>
               ) : null}
             </div>
