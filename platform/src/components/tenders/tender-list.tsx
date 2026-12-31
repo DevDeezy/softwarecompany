@@ -30,6 +30,8 @@ import {
 import { parseCpvList, TENDER_QUERY_KEYS, tenderQueryValues } from "@/lib/list-params"
 import { useTenderListUrl, writeManagedQuery } from "@/lib/list-url"
 import { ApiError, fetchRemoteTenders, isRemoteEnabled, saveAlertRule } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { TableRowsSkeleton, TenderListSkeleton } from "@/components/skeletons/page-skeletons"
 import type { Tender } from "@/lib/types"
 import {
   CATEGORIES,
@@ -83,6 +85,9 @@ export function TenderList() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const pending = Boolean(remote) && (!ready || loading)
+  const showInitialSkeleton = useDelayedFlag(pending && rows.length === 0 && !error)
+  const showRowsSkeleton = useDelayedFlag(loading && rows.length > 0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQ(qInput.trim()), 300)
@@ -195,6 +200,10 @@ export function TenderList() {
       }
       return next
     })
+  }
+
+  if (remote && pending && rows.length === 0 && !error) {
+    return showInitialSkeleton ? <TenderListSkeleton /> : null
   }
 
   if (!remote) {
@@ -354,7 +363,7 @@ export function TenderList() {
         <div className="mt-4 flex items-center justify-end gap-3 border-t pt-3 text-sm text-muted-foreground">
           <div className="flex items-center gap-3">
             <span>
-              {loading ? "A carregar…" : `${numberFormat.format(shown)} de ${numberFormat.format(total)}`}
+              {loading ? <span className="skeleton-block inline-block h-3 w-16" aria-hidden="true" /> : `${numberFormat.format(shown)} de ${numberFormat.format(total)}`}
             </span>
             <Button
               variant="ghost"
@@ -383,6 +392,8 @@ export function TenderList() {
           title="Nenhum concurso com estes filtros"
           description="Alargue o prazo, o valor ou o texto da pesquisa."
         />
+      ) : showRowsSkeleton ? (
+        <TableRowsSkeleton />
       ) : (
         <>
           <div className="hidden md:block">

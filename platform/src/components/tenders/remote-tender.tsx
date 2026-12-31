@@ -4,10 +4,13 @@ import { useEffect, useState } from "react"
 import { BackLink } from "@/components/shell/back-link"
 import { TenderDetail } from "@/components/tenders/tender-detail"
 import { fetchTenderRecord, isRemoteEnabled } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { RecordDetailSkeleton } from "@/components/skeletons/page-skeletons"
 
 export function RemoteTender({ id }: { id: string }) {
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [missing, setMissing] = useState(false)
+  const showSkeleton = useDelayedFlag(!record && !missing)
 
   useEffect(() => {
     if (!isRemoteEnabled()) {
@@ -21,7 +24,7 @@ export function RemoteTender({ id }: { id: string }) {
 
   if (record) return <TenderDetail record={record} />
   if (!missing) {
-    return <p className="p-8 text-sm text-muted-foreground">A carregar o concurso…</p>
+    return showSkeleton ? <RecordDetailSkeleton backLabel="Voltar aos concursos" /> : null
   }
   return (
     <div className="mx-auto max-w-xl p-8">

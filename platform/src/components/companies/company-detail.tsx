@@ -24,6 +24,13 @@ import {
   type CompanySummary,
 } from "@/lib/remote-api"
 import { toast } from "sonner"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { CompanyDetailSkeleton } from "@/components/skeletons/page-skeletons"
+
+function CompanyDetailLoading() {
+  const showSkeleton = useDelayedFlag(true)
+  return showSkeleton ? <CompanyDetailSkeleton /> : null
+}
 
 const KEYS = ["nif", "pq", "pp", "cq", "cp", "comparar"] as const
 
@@ -198,7 +205,7 @@ export function CompanyDetail() {
 
   if (!nif) return <EmptyState title="Falta o NIF" description="Abra uma empresa a partir da pesquisa." />
   if (error) return <EmptyState title="Empresa indisponível" description={error} />
-  if (!profile) return <p className="text-sm text-muted-foreground">A carregar a empresa…</p>
+  if (!profile) return <CompanyDetailLoading />
 
   const company = profile.company
   return (

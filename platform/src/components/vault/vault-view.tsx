@@ -33,6 +33,8 @@ import {
 } from "@/lib/remote-api"
 import { useWorkspace } from "@/lib/workspace"
 import type { DocTone } from "@/lib/types"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { VaultSkeleton } from "@/components/skeletons/page-skeletons"
 import Link from "next/link"
 
 const FILTERS: { id: "todos" | DocTone; label: string }[] = [
@@ -62,6 +64,8 @@ export function VaultView() {
   const [group, setGroup] = useState("outro")
   const [expiresAt, setExpiresAt] = useState("")
   const [subName, setSubName] = useState("")
+  const [loaded, setLoaded] = useState(!isRemoteEnabled())
+  const showSkeleton = useDelayedFlag(!loaded)
 
   function reload() {
     return Promise.all([fetchVaultDocuments(), fetchSubcontractors()]).then(([docs, people]) => {
@@ -75,8 +79,10 @@ export function VaultView() {
     reload().catch(() => {
       setDocuments([])
       setSubs([])
-    })
+    }).finally(() => setLoaded(true))
   }, [])
+
+  if (!loaded) return showSkeleton ? <VaultSkeleton /> : null
 
   const rows = documents.map((document) => ({
     document,

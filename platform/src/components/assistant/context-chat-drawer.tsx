@@ -9,6 +9,8 @@ import { AssistantLauncherButton } from "@/components/assistant/assistant-launch
 import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
 import { readToken } from "@/lib/session"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { AssistantHistorySkeleton } from "@/components/skeletons/page-skeletons"
 
 type RequiredDocument = { title: string; purpose?: string }
 type AttachItem = { title: string; vaultName?: string | null }
@@ -125,6 +127,7 @@ export function ContextChatDrawer({
   }
   const [fillDocumentId, setFillDocumentId] = useState(documentId)
   const [state, setState] = useState<ChatState | null>(null)
+  const showHistorySkeleton = useDelayedFlag(!state)
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -499,7 +502,8 @@ export function ContextChatDrawer({
                   ))}
                 </div>
               ) : null}
-              {tab === "chat" && (state?.messages ?? []).length === 0 && optimistic.length === 0 ? (
+              {tab === "chat" && !state && optimistic.length === 0 ? (showHistorySkeleton ? <AssistantHistorySkeleton /> : null) : null}
+              {tab === "chat" && state && (state?.messages ?? []).length === 0 && optimistic.length === 0 ? (
                 <div className="flex flex-col items-center px-2 py-2 text-center">
                   <RobotMark />
                   <h3 className="mt-3 text-base font-semibold text-[#0f172a]">Como posso ajudar?</h3>

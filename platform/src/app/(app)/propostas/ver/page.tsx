@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ProposalByQuery } from "@/components/proposals/proposal-by-query";
-import { ShellFallback } from "@/components/shell/fallback";
+import { ProposalEditorSkeleton } from "@/components/skeletons/page-skeletons";
 
 export const metadata: Metadata = {
   title: "Proposta",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ProposalByQueryPage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<ProposalEditorSkeleton />}>
       <ProposalByQuery />
     </Suspense>
   );

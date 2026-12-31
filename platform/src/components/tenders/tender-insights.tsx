@@ -6,10 +6,13 @@ import { Sparkles } from "lucide-react"
 import { companyPath, tenderPath } from "@/lib/paths"
 import { formatDateShort, formatEUR } from "@/lib/format"
 import { fetchTenderInsights, type TenderInsights } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { InsightsSkeleton } from "@/components/skeletons/page-skeletons"
 
 export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
   const [insights, setInsights] = useState<TenderInsights | null>(null)
   const [error, setError] = useState("")
+  const showSkeleton = useDelayedFlag(!insights && !error)
 
   useEffect(() => {
     let cancelled = false
@@ -35,7 +38,7 @@ export function TenderInsightsCard({ tenderId }: { tenderId: string }) {
         Inteligência do concurso
       </h2>
       {error ? <p className="mt-2 text-sm text-[#64748b]">{error}</p> : null}
-      {!insights && !error ? <p className="mt-2 text-sm text-[#64748b]">A analisar contratos adjudicados…</p> : null}
+      {!insights && !error ? (showSkeleton ? <InsightsSkeleton /> : null) : null}
       {insights && insights.matchedContracts === 0 ? (
         <p className="mt-2 text-sm text-[#64748b]">
           Ainda não há contratos históricos desta entidade adjudicante na base. Não são apresentados valores estimados.

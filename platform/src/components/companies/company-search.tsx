@@ -11,6 +11,8 @@ import { formatDateShort, formatEUR } from "@/lib/format"
 import { writeManagedQuery } from "@/lib/list-url"
 import { companyPath } from "@/lib/paths"
 import { fetchCompanies, fetchFollows, followEntity, isRemoteEnabled, unfollowEntity, type CompanyHit, type FollowedEntity } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { CompanyListSkeleton, ListRowsSkeleton } from "@/components/skeletons/page-skeletons"
 import { toast } from "sonner"
 
 const KEYS = ["q", "role", "page"] as const
@@ -28,6 +30,9 @@ export function CompanySearch() {
   const [error, setError] = useState("")
   const [follows, setFollows] = useState<FollowedEntity[]>([])
   const followed = new Set(follows.map((item) => item.nif))
+  const pending = !ready || loading
+  const showInitialSkeleton = useDelayedFlag(pending && rows.length === 0 && !error)
+  const showRowsSkeleton = useDelayedFlag(loading && rows.length > 0)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -114,6 +119,10 @@ export function CompanySearch() {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
+  if (pending && rows.length === 0 && !error) {
+    return showInitialSkeleton ? <CompanyListSkeleton /> : null
+  }
+
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-6">
       <PageHeader
@@ -175,7 +184,8 @@ export function CompanySearch() {
       {!error && !loading && rows.length === 0 ? (
         <EmptyState title="Nenhuma empresa com esta pesquisa" description="Experimente outro nome, o NIF completo ou o outro papel." />
       ) : null}
-      <div className="flex flex-col gap-3">
+      {showRowsSkeleton ? <ListRowsSkeleton /> : null}
+      <div className={showRowsSkeleton ? "hidden" : "flex flex-col gap-3"}>
         {rows.map((company) => (
           <div key={company.nif} className="flex min-w-0 items-start gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
             <Link href={companyPath(company.nif)} className="min-w-0 flex-1">

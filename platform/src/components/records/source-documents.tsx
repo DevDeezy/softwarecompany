@@ -127,7 +127,13 @@ export function SourceDocumentsPanel({
         </Button>
       </div>
       {message ? <p className="text-sm text-amber-800">{message}</p> : null}
-      {documents.length === 0 ? (
+      {pending ? (
+        <div aria-busy="true" className="flex flex-col gap-2">
+          <span className="sr-only">A carregar…</span>
+          <div className="skeleton-block h-14 w-full rounded-xl" />
+          <div className="skeleton-block h-14 w-full rounded-xl" />
+        </div>
+      ) : documents.length === 0 ? (
         <p className="text-sm text-[#64748b]">Ainda não há documentos transferidos. Extraia-os da fonte para os ler e usá-los no assistente.</p>
       ) : (
         <ul className="flex flex-col gap-2">

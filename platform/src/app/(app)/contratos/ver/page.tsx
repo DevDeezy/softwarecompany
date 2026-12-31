@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ContractByQuery } from "@/components/contracts/contract-by-query";
-import { ShellFallback } from "@/components/shell/fallback";
+import { RecordDetailSkeleton } from "@/components/skeletons/page-skeletons";
 
 export const metadata: Metadata = {
   title: "Contrato",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ContractByQueryPage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<RecordDetailSkeleton />}>
       <ContractByQuery />
     </Suspense>
   );

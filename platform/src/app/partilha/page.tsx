@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import { SharePack } from "@/components/share/share-pack"
-import { ShellFallback } from "@/components/shell/fallback"
+import { SharePackSkeleton } from "@/components/skeletons/page-skeletons"
 
 export const metadata: Metadata = {
   title: "Dossiê de habilitação",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function SharePage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<SharePackSkeleton />}>
       <SharePack />
     </Suspense>
   )

@@ -60,6 +60,16 @@ export function WhatsAppAlerts() {
   }, [remote])
 
   if (!remote) return null
+  if (!loaded) {
+    return (
+      <section aria-busy="true" className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <span className="sr-only">A carregar…</span>
+        <div className="skeleton-block h-6 w-56" />
+        <div className="skeleton-block mt-3 h-3 w-full" />
+        <div className="skeleton-block mt-2 h-9 w-48" />
+      </section>
+    )
+  }
 
   async function savePreferences() {
     setPending(true)

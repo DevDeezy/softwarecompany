@@ -63,6 +63,16 @@ export function EmailAlerts() {
   }, [remote])
 
   if (!remote) return null
+  if (!settings) {
+    return (
+      <section aria-busy="true" className="rounded-2xl border border-[#e2e8f0] bg-white p-4">
+        <span className="sr-only">A carregar…</span>
+        <div className="skeleton-block h-5 w-48" />
+        <div className="skeleton-block mt-3 h-3 w-full" />
+        <div className="skeleton-block mt-2 h-3 w-2/3" />
+      </section>
+    )
+  }
 
   async function save() {
     setPending(true)

@@ -33,14 +33,43 @@ import {
 import { useWorkspace } from "@/lib/workspace"
 import { ALVARA_CLASSES, PLANS, ROLE_LABELS, SUBCATEGORIES } from "@/mock/taxonomy"
 import { cn } from "@/lib/utils"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { SettingsSkeleton } from "@/components/skeletons/page-skeletons"
 
 export function SettingsView() {
   const { user, plan, can } = useWorkspace()
+  const remote = isRemoteEnabled()
   const [company, setCompany] = useState<CompanyProfile | null>(null)
   const [qualifications, setQualifications] = useState<{ subcategoryId: string; classe: number }[]>([])
   const [members, setMembers] = useState<CompanyMember[]>([])
   const [planInfo, setPlanInfo] = useState<{ name: string; price: string | number | null; seats: number | null; summary: string } | null>(null)
+  const [companyReady, setCompanyReady] = useState(!remote)
+  const showSettingsSkeleton = useDelayedFlag(remote && !companyReady)
+
+  useEffect(() => {
+    if (!remote) return
+    let cancelled = false
+    fetchCompany()
+      .then((body) => {
+        if (cancelled) return
+        setCompany(body.company)
+        setQualifications(body.qualifications)
+        setMembers(body.members)
+        setPlanInfo(body.plan)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) toast.error(caught instanceof ApiError ? caught.message : "Não foi possível ler a empresa.")
+      })
+      .finally(() => {
+        if (!cancelled) setCompanyReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [remote])
+
   if (!user) return null
+  if (remote && !companyReady) return showSettingsSkeleton ? <SettingsSkeleton /> : null
   const seats = planInfo?.seats ?? plan.seats
   const overSeats = seats != null && members.length > seats
 
@@ -222,10 +251,11 @@ function CompanyCard({
   qualifications: { subcategoryId: string; classe: number }[]
   onChange: (next: Awaited<ReturnType<typeof fetchCompany>>) => void
 }) {
-  const [form, setForm] = useState<CompanyProfile | null>(null)
+  const [form, setForm] = useState<CompanyProfile | null>(company)
   const [subcategoryId, setSubcategoryId] = useState("1.1")
   const [classe, setClasse] = useState("1")
   useEffect(() => {
+    if (company) return
     let cancelled = false
     fetchCompany()
       .then((body) => {
@@ -241,9 +271,22 @@ function CompanyCard({
     }
     // The parent setter identity changes every render; load the company once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [company])
   const shown = form ?? company
-  if (!shown) return <p className="text-sm text-muted-foreground">A carregar a empresa…</p>
+  if (!shown) {
+    return (
+      <div aria-busy="true" className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <span className="sr-only">A carregar…</span>
+        <div className="skeleton-block h-6 w-56" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="skeleton-block h-9 w-full" />
+          <div className="skeleton-block h-9 w-full" />
+          <div className="skeleton-block h-9 w-full" />
+          <div className="skeleton-block h-9 w-full" />
+        </div>
+      </div>
+    )
+  }
   return (
     <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <h2 className="font-heading text-2xl">{shown.name}</h2>

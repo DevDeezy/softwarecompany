@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ShellFallback } from "@/components/shell/fallback";
+import { RecordDetailSkeleton } from "@/components/skeletons/page-skeletons";
 import { TenderByQuery } from "@/components/tenders/tender-by-query";
 
 export const metadata: Metadata = {
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function TenderByQueryPage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<RecordDetailSkeleton />}>
       <TenderByQuery />
     </Suspense>
   );

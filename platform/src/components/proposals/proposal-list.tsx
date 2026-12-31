@@ -12,6 +12,13 @@ import { cn } from "@/lib/utils"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { ProposalStatus } from "@/lib/types"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { ProposalListSkeleton } from "@/components/skeletons/page-skeletons"
+
+function ProposalListLoading() {
+  const showSkeleton = useDelayedFlag(true)
+  return showSkeleton ? <ProposalListSkeleton /> : null
+}
 
 const STAGES: ProposalStatus[] = ["rascunho", "em-revisao", "submetida", "ganha", "perdida"]
 
@@ -142,7 +149,7 @@ export function ProposalList() {
           Os rascunhos já existentes podem ser lidos.
         </UpgradeNote>
       ) : null}
-      {!loaded ? <p className="text-sm text-muted-foreground">A carregar as propostas…</p> : null}
+      {!loaded ? <ProposalListLoading /> : null}
       {error ? <p className="text-sm text-muted-foreground">{error}</p> : null}
       {moveError ? <p className="text-sm text-destructive">{moveError}</p> : null}
       {loaded && !error && proposals.length === 0 ? (

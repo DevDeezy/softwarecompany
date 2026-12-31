@@ -7,12 +7,15 @@ import { formatDate } from "@/lib/format"
 import { DOC_TONE_LABEL, toneForDoc } from "@/lib/labels"
 import { documentTone } from "@/lib/queries"
 import { fetchPublicShare } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { SharePackSkeleton } from "@/components/skeletons/page-skeletons"
 
 export function SharePack() {
   const token = useSearchParams().get("token") ?? ""
   const [company, setCompany] = useState<{ name: string; nipc: string; address: string | null; alvaraNumber: string | null } | null>(null)
   const [documents, setDocuments] = useState<{ name: string; issuer: string | null; expiresAt: string | null; indefinite: boolean }[]>([])
   const [error, setError] = useState("")
+  const showSkeleton = useDelayedFlag(!company && !error)
 
   useEffect(() => {
     if (!token) {
@@ -36,7 +39,7 @@ export function SharePack() {
     )
   }
   if (!company) {
-    return <main className="mx-auto max-w-3xl px-6 py-16 text-sm text-muted-foreground">A carregar o dossiê…</main>
+    return showSkeleton ? <SharePackSkeleton /> : null
   }
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-6 py-16">

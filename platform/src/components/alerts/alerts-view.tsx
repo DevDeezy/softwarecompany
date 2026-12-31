@@ -29,6 +29,8 @@ import type { AlertKind, AlertRule } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { WhatsAppAlerts } from "@/components/alerts/whatsapp-alerts"
 import { EmailAlerts } from "@/components/alerts/email-alerts"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { AlertsSkeleton } from "@/components/skeletons/page-skeletons"
 
 const EMPTY_RULE: AlertRule = {
   id: "",
@@ -50,6 +52,8 @@ export function AlertsView() {
   const [draft, setDraft] = useState<AlertRule>(EMPTY_RULE)
   const canEditRules = can("regras-alerta")
   const canEditReminders = can("lembretes")
+  const [loaded, setLoaded] = useState(false)
+  const showSkeleton = useDelayedFlag(!loaded)
 
   function reloadAlerts() {
     return fetchLiveAlerts().then((body) => {
@@ -71,8 +75,10 @@ export function AlertsView() {
     reloadAlerts().catch(() => {
       setAlerts([])
       setRules([])
-    })
+    }).finally(() => setLoaded(true))
   }, [])
+
+  if (!loaded) return showSkeleton ? <AlertsSkeleton /> : null
 
   const visible = alerts.filter((alert) => {
     if (kind === "por-ler") return !alert.read

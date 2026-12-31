@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ProposalCreate } from "@/components/proposals/proposal-create";
-import { ShellFallback } from "@/components/shell/fallback";
+import { ProposalCreateSkeleton } from "@/components/skeletons/page-skeletons";
 
 export const metadata: Metadata = {
   title: "Nova proposta",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function NewProposalPage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<ProposalCreateSkeleton />}>
       <ProposalCreate />
     </Suspense>
   );

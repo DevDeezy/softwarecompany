@@ -14,6 +14,8 @@ import { ApiError, createProposalApi, fetchCompany, fetchProposals, fetchRemoteT
 import { useWorkspace } from "@/lib/workspace"
 import type { Tender } from "@/lib/types"
 import { TENDER_STATUS_LABEL, toneForTender } from "@/lib/labels"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { ProposalCreateSkeleton } from "@/components/skeletons/page-skeletons"
 
 export function ProposalCreate() {
   const router = useRouter()
@@ -27,6 +29,8 @@ export function ProposalCreate() {
   const [picked, setPicked] = useState<Tender | null>(null)
   const [creating, setCreating] = useState(false)
   const fillWithAi = useSearchParams().get("ia") === "1"
+  const [rowsLoaded, setRowsLoaded] = useState(!isRemoteEnabled())
+  const showSkeleton = useDelayedFlag(!rowsLoaded)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(q.trim()), 300)
@@ -42,6 +46,9 @@ export function ProposalCreate() {
       })
       .catch(() => {
         if (!cancelled) setRows([])
+      })
+      .finally(() => {
+        if (!cancelled) setRowsLoaded(true)
       })
     return () => {
       cancelled = true
@@ -108,6 +115,10 @@ export function ProposalCreate() {
       .then((body) => setExistingCount(body.data.filter((item) => item.tenderId === tenderId).length))
       .catch(() => setExistingCount(0))
   }, [tenderId])
+
+  if (isRemoteEnabled() && can("propostas") && !rowsLoaded) {
+    return showSkeleton ? <ProposalCreateSkeleton /> : null
+  }
 
   if (!isRemoteEnabled()) {
     return (

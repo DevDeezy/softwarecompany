@@ -149,7 +149,14 @@ export function CpvField({
             />
           </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
-          {!catalog && !error ? <p className="text-xs text-muted-foreground">A carregar os 9 454 códigos…</p> : null}
+          {!catalog && !error ? (
+            <div aria-busy="true" className="flex flex-col gap-2 py-1">
+              <span className="sr-only">A carregar…</span>
+              <div className="skeleton-block h-3 w-full" />
+              <div className="skeleton-block h-3 w-5/6" />
+              <div className="skeleton-block h-3 w-2/3" />
+            </div>
+          ) : null}
           <div id={listId} className="max-h-80 overflow-auto" role="tree">
             {needle.length >= 2
               ? matches.map((node) => (

@@ -20,6 +20,8 @@ import {
   vaultWithTone,
 } from "@/lib/queries"
 import { fetchDashboard, isRemoteEnabled } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { DashboardSkeleton } from "@/components/skeletons/page-skeletons"
 import { useWorkspace } from "@/lib/workspace"
 import { ROLE_LABELS } from "@/mock/taxonomy"
 
@@ -28,6 +30,8 @@ type Dash = Awaited<ReturnType<typeof fetchDashboard>>
 export function DashboardView() {
   const { user, plan } = useWorkspace()
   const [dash, setDash] = useState<Dash | null>(null)
+  const [dashReady, setDashReady] = useState(!isRemoteEnabled())
+  const showSkeleton = useDelayedFlag(!dashReady)
 
   useEffect(() => {
     if (!isRemoteEnabled()) return
@@ -39,12 +43,16 @@ export function DashboardView() {
       .catch(() => {
         if (!cancelled) setDash(null)
       })
+      .finally(() => {
+        if (!cancelled) setDashReady(true)
+      })
     return () => {
       cancelled = true
     }
   }, [])
 
   if (!user) return null
+  if (!dashReady) return showSkeleton ? <DashboardSkeleton /> : null
   const expiring = dash?.documents.filter((document) => {
     if (!document.expiresAt || document.indefinite) return false
     const days = daysUntil(document.expiresAt)

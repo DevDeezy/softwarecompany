@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import { CompanyDetail } from "@/components/companies/company-detail"
-import { ShellFallback } from "@/components/shell/fallback"
+import { CompanyDetailSkeleton } from "@/components/skeletons/page-skeletons"
 
 export const metadata: Metadata = {
   title: "Empresa",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function CompanyDetailPage() {
   return (
-    <Suspense fallback={<ShellFallback />}>
+    <Suspense fallback={<CompanyDetailSkeleton />}>
       <CompanyDetail />
     </Suspense>
   )

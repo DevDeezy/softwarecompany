@@ -14,6 +14,8 @@ import { baseContractUrl, contractPath } from "@/lib/paths"
 import { CONTRACT_QUERY_KEYS, contractQueryValues, parseCpvList } from "@/lib/list-params"
 import { useContractListUrl, writeManagedQuery } from "@/lib/list-url"
 import { fetchRemoteContracts, isRemoteEnabled, type RemoteContract } from "@/lib/remote-api"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { ContractListSkeleton, ListRowsSkeleton } from "@/components/skeletons/page-skeletons"
 import { CONTRACT_LABELS } from "@/mock/taxonomy"
 
 const PAGE_SIZE = 25
@@ -42,6 +44,9 @@ export function ContractList() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const pending = Boolean(remote) && (!ready || loading)
+  const showInitialSkeleton = useDelayedFlag(pending && rows.length === 0 && !error)
+  const showRowsSkeleton = useDelayedFlag(loading && rows.length > 0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQ(qInput.trim()), 300)
@@ -141,6 +146,10 @@ export function ContractList() {
     }
   }, [remote, ready, q, cpvCodes, includeSubcodes, location, contractType, procedure, minPrice, maxPrice, dateFrom, dateTo, sort, page])
 
+  if (remote && pending && rows.length === 0 && !error) {
+    return showInitialSkeleton ? <ContractListSkeleton /> : null
+  }
+
   if (!remote) {
     return (
       <EmptyState
@@ -228,7 +237,7 @@ export function ContractList() {
           />
         </div>
         <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3 text-sm text-muted-foreground">
-          <span>{loading ? "A carregar…" : `${numberFormat.format(rows.length)} de ${numberFormat.format(total)}`}</span>
+          <span>{loading ? <span className="skeleton-block inline-block h-3 w-16" aria-hidden="true" /> : `${numberFormat.format(rows.length)} de ${numberFormat.format(total)}`}</span>
           <Button
             variant="ghost"
             size="sm"
@@ -257,6 +266,8 @@ export function ContractList() {
         <EmptyState title="Não foi possível listar os contratos" description={error} />
       ) : rows.length === 0 && !loading ? (
         <EmptyState title="Nenhum contrato com estes filtros" description="Alargue as datas ou o texto da pesquisa." />
+      ) : showRowsSkeleton ? (
+        <ListRowsSkeleton />
       ) : (
         <div className="flex flex-col gap-3">
           {rows.map((contract) => (

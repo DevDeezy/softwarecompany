@@ -38,6 +38,8 @@ import { ApiError, fetchCompany, fetchProposal, fetchRemoteTender, patchProposal
 import type { ProposalStatus, Tender } from "@/lib/types"
 import { useWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { useDelayedFlag } from "@/lib/use-delayed-flag"
+import { ProposalEditorSkeleton } from "@/components/skeletons/page-skeletons"
 
 type ViewMode = "editar" | "previsualizar" | "lado"
 
@@ -136,6 +138,7 @@ export function ProposalEditor({ id }: { id: string }) {
 
   const versions = remote?.versions ?? []
   const latest = versions[versions.length - 1]
+  const showProposalSkeleton = useDelayedFlag(!missing && (!remote || !latest))
   if (latest && bufferFor !== latest.id) {
     const sections = latest.sections ?? {}
     setBufferFor(latest.id)
@@ -149,11 +152,12 @@ export function ProposalEditor({ id }: { id: string }) {
   }
 
   if (!remote || !latest) {
+    if (!missing) return showProposalSkeleton ? <ProposalEditorSkeleton /> : null
     return (
       <div className="mx-auto max-w-xl">
-        <h1 className="font-heading text-3xl">{missing ? "Proposta não encontrada" : "A carregar…"}</h1>
+        <h1 className="font-heading text-3xl">Proposta não encontrada</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {missing ? "Esta proposta não está nesta conta." : "A ler a proposta guardada."}
+          Esta proposta não está nesta conta.
         </p>
         <BackLink fallback="/propostas/" className="mt-4 inline-block text-sm underline">
           Voltar às propostas
