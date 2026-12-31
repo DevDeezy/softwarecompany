@@ -20,6 +20,10 @@ import { listSourceDocuments } from "./source-documents.js";
 
 const chatBody = z.object({
   message: z.string().trim().min(1).max(8_000),
+  documentId: z.string().trim().max(80).optional(),
+  documentTitle: z.string().trim().max(160).optional(),
+  documentHtml: z.string().max(200_000).optional(),
+  selection: z.string().max(8_000).optional(),
 });
 
 const uploadBody = z.object({
@@ -309,12 +313,30 @@ async function answer(user: AuthUser, scope: Scope, body: unknown, reply: Fastif
         return { userMessage, assistantMessage, provider: config.provider, model: config.model, proposalId: result.body.proposalId };
       }
     }
-    const replyText = await completeChat(
+    const proposalPrompt = scope.scopeType === "proposal"
+      ? [
+          "Resposta estruturada da proposta.",
+          "Devolve apenas JSON: {\"chat_message\": string, \"insertable_content\": string, \"operation\": \"replace_selection\"|\"replace_section\"|\"replace_placeholder\"|\"replace_document\"|\"append\", \"target\": string}.",
+          "chat_message é o texto curto para o chat. insertable_content é só o texto a colocar no documento, sem ofertas nem conselhos de conversa.",
+          "Se o pedido não for para alterar o documento, insertable_content fica vazio e operation append.",
+          parsed.data.selection ? `Texto selecionado no editor:\n${parsed.data.selection}` : "Não há texto selecionado.",
+          parsed.data.documentTitle ? `Documento ativo: ${parsed.data.documentTitle}` : "",
+          parsed.data.documentHtml ? `Estrutura do documento ativo:\n${documentOutline(parsed.data.documentHtml)}` : "",
+        ].filter(Boolean).join("\n")
+      : "";
+    const rawReply = await completeChat(
       config,
-      `${SYSTEM_PROMPT}\n\nContexto:\n${assembled.context}`,
+      `${SYSTEM_PROMPT}\n\n${proposalPrompt}\n\nContexto:\n${assembled.context}`,
       turns,
+      fetch,
+      process.env,
+      scope.scopeType === "proposal" ? { json: true, maxTokens: 2_500 } : {},
     );
-    let metadata: Record<string, unknown> | null = null;
+    const structured = scope.scopeType === "proposal" ? readStructuredReply(rawReply) : null;
+    const replyText = structured?.chatMessage || rawReply;
+    let metadata: Record<string, unknown> | null = structured
+      ? { kind: "document_insert", insertableContent: structured.insertableContent, operation: structured.operation, target: structured.target }
+      : null;
     if (scope.scopeType === "tender" || scope.scopeType === "contract") {
       const extracted = await extractRequiredDocuments(config, assembled.context, [...turns, { role: "assistant", content: replyText }]);
       if (extracted.create.length > 0) {
@@ -326,6 +348,33 @@ async function answer(user: AuthUser, scope: Scope, body: unknown, reply: Fastif
   } catch (error) {
     const message = error instanceof Error ? error.message : "O modelo não respondeu.";
     return reply.code(502).send({ error: "provider", message, userMessage });
+  }
+}
+
+function documentOutline(html: string) {
+  const headings = [...html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map((match) => `- ${match[1].replace(/<[^>]+>/g, "").trim()}`);
+  const placeholders = [...html.matchAll(/\[A PREENCHER:[^\]]*\]/gi)].map((match) => match[0]);
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 4_000);
+  return [`Títulos:\n${headings.join("\n") || "(sem títulos)"}`, `Marcadores:\n${placeholders.join("\n") || "(nenhum)"}`, `Texto:\n${text}`].join("\n");
+}
+
+function readStructuredReply(raw: string) {
+  try {
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as { chat_message?: unknown; insertable_content?: unknown; operation?: unknown; target?: unknown };
+    const chatMessage = typeof parsed.chat_message === "string" ? parsed.chat_message.trim() : "";
+    if (!chatMessage) return null;
+    const operation = typeof parsed.operation === "string" ? parsed.operation : "append";
+    return {
+      chatMessage,
+      insertableContent: typeof parsed.insertable_content === "string" ? parsed.insertable_content.trim() : "",
+      operation,
+      target: typeof parsed.target === "string" ? parsed.target.trim() : "",
+    };
+  } catch {
+    return null;
   }
 }
 

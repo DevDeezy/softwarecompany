@@ -145,7 +145,7 @@ export function ProposalEditor({ id }: { id: string }) {
     setDocuments(listed)
     setLayout(readLayout(sections))
     setViewingId(latest.id)
-    setActive(listDocuments(sections)[0]?.id ?? "identificacao")
+    setActive((current) => listDocuments(sections).some((document) => document.id === current) ? current : (listDocuments(sections)[0]?.id ?? "identificacao"))
   }
 
   if (!remote || !latest) {
@@ -603,6 +603,9 @@ export function ProposalEditor({ id }: { id: string }) {
               documentTitle={activeDocument?.title}
               documentHtml={sections[activeDocument?.id ?? ""] ?? ""}
               checklist={checklist}
+              documents={visibleDocuments}
+              onOpenDocument={setActive}
+              onChecklist={setChecklist}
               layout={desktopAssistant ? "docked" : "overlay"}
               open={assistantOpen}
               onOpenChange={setAssistant}
@@ -619,18 +622,8 @@ export function ProposalEditor({ id }: { id: string }) {
                 setRemote(body.proposal)
                 setDirty(false)
               }}
-              onInsert={(text) => {
-                const activeId = activeDocument?.id ?? active
-                const current = sections[activeId] ?? "<p></p>"
-                const escaped = text
-                  .replace(/&/g, "&amp;")
-                  .replace(/</g, "&lt;")
-                  .replace(/>/g, "&gt;")
-                  .replace(/\n/g, "<br/>")
-                const next = writeLayout(writeDocuments({ ...currentSections(), [activeId]: `${current}<p>${escaped}</p>` }, documents), layout)
-                setBuffer(next)
-                setDirty(true)
-                saveVersion(next, "Texto inserido a partir do assistente.")
+              onInsert={(plan) => {
+                window.dispatchEvent(new CustomEvent("portico-apply-insert", { detail: plan }))
               }}
             />
           </div>

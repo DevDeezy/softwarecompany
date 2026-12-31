@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Bot, Paperclip, Send, Sparkles, X } from "lucide-react"
 import { generateProposalAi } from "@/lib/remote-api"
+import { applyInsert, planFromMessage, type InsertPlan } from "@/lib/proposal-insert"
 import { AssistantLauncherButton } from "@/components/assistant/assistant-launcher-button"
 import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
@@ -26,7 +27,7 @@ type ChatMessage = {
   role: "user" | "assistant"
   content: string
   createdAt?: string
-  metadata?: ChatAction | null
+  metadata?: (ChatAction & { insertableContent?: string; operation?: string; target?: string }) | null
 }
 
 type ChatDocument = {
@@ -83,11 +84,14 @@ export function ContextChatDrawer({
   documentHtml,
   checklist,
   onGenerateDocument,
+  documents,
+  onOpenDocument,
+  onChecklist,
 }: {
   scope: "tender" | "proposal" | "contract"
   id: string
   canInsert?: boolean
-  onInsert?: (text: string) => void
+  onInsert?: (plan: { insertableContent: string; operation: string; target: string; choice: "replace" | "cursor" | "end" }) => void
   layout?: "overlay" | "docked"
   onCollapse?: () => void
   documentId?: string
@@ -99,6 +103,9 @@ export function ContextChatDrawer({
   documentHtml?: string
   checklist?: { label: string; done: boolean }[]
   onGenerateDocument?: () => Promise<void> | void
+  documents?: { id: string; title: string }[]
+  onOpenDocument?: (id: string) => void
+  onChecklist?: (items: { id: string; label: string; done: boolean; custom: boolean }[]) => void
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(layout === "docked")
   const open = openProp ?? uncontrolledOpen
@@ -123,6 +130,7 @@ export function ContextChatDrawer({
   const [optimistic, setOptimistic] = useState<{ id: string; content: string; createdAt: string; failed?: boolean }[]>([])
   const [thinking, setThinking] = useState<string | null>(null)
   const [tab, setTab] = useState<"chat" | "sugestoes">("chat")
+  const [preview, setPreview] = useState<{ plan: InsertPlan; removed: string } | null>(null)
   const base = scope === "tender"
     ? `/api/v1/tenders/${encodeURIComponent(id)}/chat`
     : scope === "contract"
@@ -237,7 +245,14 @@ export function ContextChatDrawer({
     setThinking(creatingNow ? "A criar os documentos…" : "A pensar…")
     setError("")
     try {
-      await chatRequest(base, { method: "POST", body: JSON.stringify({ message: text }) })
+      const selection = scope === "proposal" ? window.getSelection()?.toString().trim() ?? "" : ""
+      await chatRequest(base, { method: "POST", body: JSON.stringify({
+        message: text,
+        documentId,
+        documentTitle,
+        documentHtml,
+        selection,
+      }) })
       await reload()
       setOptimistic((current) => current.filter((item) => item.id !== localId))
     } catch (caught) {
@@ -348,8 +363,19 @@ export function ContextChatDrawer({
                   checklist={checklist ?? []}
                   documentTitle={documentTitle ?? "Documento"}
                   documentHtml={documentHtml ?? ""}
+                  documents={documents ?? []}
+                  proposalId={scope === "proposal" ? id : ""}
                   onAsk={(prompt) => { setTab("chat"); void send(prompt) }}
-                  onFill={() => { setTab("chat"); void fill("start") }}
+                  onFill={(documentId) => { setTab("chat"); void fill("start", undefined, documentId) }}
+                  onOpen={(documentId) => onOpenDocument?.(documentId)}
+                  onCreated={async (documentId) => {
+                    await onProposalUpdated?.()
+                    onOpenDocument?.(documentId)
+                    await reload()
+                    setTab("chat")
+                    await fill("start", undefined, documentId)
+                  }}
+                  onChecklist={onChecklist}
                 />
               ) : null}
               <section
@@ -508,7 +534,12 @@ export function ContextChatDrawer({
                       ) : null}
                       {message.createdAt ? <p className={message.role === "user" ? "mt-1 text-[10px] text-white/70" : "mt-1 text-[10px] text-[#64748b]"}>{formatTime(message.createdAt)}</p> : null}
                       {message.role === "assistant" && canInsert && onInsert ? (
-                        <button type="button" className="mt-2 text-xs underline" onClick={() => onInsert(message.content)}>
+                        <button type="button" className="mt-2 text-xs underline" onClick={() => {
+                          const plan = planFromMessage(message.content, message.metadata as { insertableContent?: string; operation?: string; target?: string } | null)
+                          if (!plan.insertableContent) return
+                          const previewResult = applyInsert(documentHtml ?? "", plan, "replace", window.getSelection()?.toString() ?? "")
+                          setPreview({ plan, removed: previewResult.replaced || plan.target || "o bloco correspondente" })
+                        }}>
                           Inserir na proposta
                         </button>
                       ) : null}
@@ -583,6 +614,19 @@ export function ContextChatDrawer({
                   ))}
                 </div>
               ) : null}
+              {preview && onInsert ? (
+                <div className="mb-2 rounded-lg border border-[#dbeafe] bg-white p-2 text-xs">
+                  <p className="font-medium">Pré-visualização</p>
+                  <p className="mt-1 text-red-700 line-through">{preview.removed}</p>
+                  <p className="mt-1 text-green-700">{preview.plan.insertableContent}</p>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    <button type="button" className="rounded bg-[#2563eb] px-2 py-1 text-white" onClick={() => { onInsert({ ...preview.plan, choice: "replace" }); setPreview(null) }}>Substituir</button>
+                    <button type="button" className="rounded border px-2 py-1" onClick={() => { onInsert({ ...preview.plan, choice: "cursor" }); setPreview(null) }}>Inserir no cursor</button>
+                    <button type="button" className="rounded border px-2 py-1" onClick={() => { onInsert({ ...preview.plan, choice: "end" }); setPreview(null) }}>Adicionar no fim</button>
+                    <button type="button" className="rounded border px-2 py-1" onClick={() => setPreview(null)}>Cancelar</button>
+                  </div>
+                </div>
+              ) : null}
               <div className="flex items-center gap-2 rounded-xl border border-[#e2e8f0] px-2 py-1">
                 <button type="button" className="grid size-9 place-items-center rounded-md text-[#64748b]" aria-label="Anexar ficheiro" onClick={() => fileRef.current?.click()}>
                   <Paperclip className="size-4" />
@@ -642,45 +686,126 @@ function RobotMark() {
   )
 }
 
+function suggestionKind(label: string) {
+  if (/certid|finan[cç]as|seguran[cç]a social|alvar[aá]|registo criminal/i.test(label)) return "attachment"
+  if (/revis[aã]o|pre[cç]o e prazo/i.test(label)) return "review"
+  return "document"
+}
+
+function matchTitle(label: string, documents: { id: string; title: string }[]) {
+  const needle = label.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  return documents.find((document) => {
+    const hay = document.title.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    return hay === needle || hay.includes(needle) || needle.includes(hay)
+  }) ?? null
+}
+
 function SuggestionList({
   scope,
   checklist,
   documentTitle,
   documentHtml,
+  documents,
+  proposalId,
   onAsk,
   onFill,
+  onOpen,
+  onCreated,
+  onChecklist,
 }: {
   scope: "tender" | "proposal" | "contract"
   checklist: { label: string; done: boolean }[]
   documentTitle: string
   documentHtml: string
+  documents: { id: string; title: string }[]
+  proposalId: string
   onAsk: (prompt: string) => void
-  onFill: () => void
+  onFill: (documentId?: string) => void
+  onOpen: (documentId: string) => void
+  onCreated: (documentId: string) => Promise<void>
+  onChecklist?: (items: { id: string; label: string; done: boolean; custom: boolean }[]) => void
 }) {
+  const [busy, setBusy] = useState("")
+  const [vault, setVault] = useState<{ name: string; expiresAt: string | null }[]>([])
+  useEffect(() => {
+    if (scope !== "proposal") return
+    const token = readToken()
+    fetch(`${apiBaseUrl()}/api/v1/vault/documents`, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+      .then((response) => response.json())
+      .then((body: { data?: { name: string; expiresAt: string | null }[] }) => setVault(body.data ?? []))
+      .catch(() => undefined)
+  }, [scope])
+
+  async function createDocument(label: string) {
+    if (!proposalId || busy) return
+    setBusy(label)
+    try {
+      const result = await chatRequest<{ created: boolean; documentId: string; checklist?: { id: string; label: string; done: boolean; custom: boolean }[] }>(
+        `/api/v1/proposals/${encodeURIComponent(proposalId)}/suggestions/create`,
+        { method: "POST", body: JSON.stringify({ label }) },
+      )
+      if (result.checklist) onChecklist?.(result.checklist)
+      await onCreated(result.documentId)
+    } finally {
+      setBusy("")
+    }
+  }
+
   const placeholders = [...documentHtml.matchAll(/\[A PREENCHER:[^\]]*\]/gi)].map((match) => match[0])
-  const missing = checklist.filter((item) => !item.done)
-  const items = [
-    ...missing.map((item) => ({ title: item.label, action: "Pedir ajuda", prompt: `O que falta para cumprir: ${item.label}?` })),
-    ...placeholders.map((item) => ({ title: item, action: "Preencher", prompt: `Ajuda-me a preencher ${item} em ${documentTitle}.` })),
-  ]
-  if (scope === "proposal" && items.length === 0) {
-    items.push({ title: `Rever o texto de ${documentTitle}`, action: "Sugerir melhorias", prompt: "Sugerir melhorias no texto" })
-  }
-  if (items.length === 0) {
-    items.push({ title: "Pedir os pontos principais", action: "Perguntar", prompt: scope === "contract" ? "Resume este contrato." : "Resume o objeto e o prazo deste concurso." })
-  }
+  const items = checklist.length > 0 ? checklist : []
   return (
     <div className="flex flex-col gap-2">
       {scope === "proposal" ? (
-        <button type="button" className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-left text-sm text-[#1d4ed8]" onClick={onFill}>
+        <button type="button" className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-left text-sm text-[#1d4ed8]" onClick={() => onFill()}>
           Preencher {documentTitle} com perguntas
         </button>
       ) : null}
-      {items.map((item) => (
-        <div key={item.title} className="rounded-lg border border-[#e2e8f0] px-3 py-2">
-          <p className="text-sm text-[#0f172a]">{item.title}</p>
-          <button type="button" className="mt-1 text-xs font-medium text-[#2563eb]" onClick={() => onAsk(item.prompt)}>{item.action}</button>
-        </div>
+      {busy ? <p className="text-xs text-[#64748b]">A criar o documento…</p> : null}
+      {items.map((item) => {
+        const kind = suggestionKind(item.label)
+        const existing = matchTitle(item.label, documents)
+        const vaultHit = vault.find((document) => {
+          const hay = document.name.toLowerCase()
+          if (/finan|certid/.test(item.label.toLowerCase())) return /finan/.test(hay)
+          if (/alvar/.test(item.label.toLowerCase())) return /alvar/.test(hay)
+          return false
+        })
+        return (
+          <div key={item.label} className="rounded-lg border border-[#e2e8f0] px-3 py-2">
+            <p className="text-sm text-[#0f172a]">{item.done ? "✓ " : ""}{item.label}</p>
+            {kind === "attachment" ? (
+              <p className="mt-1 text-xs text-[#64748b]">
+                {vaultHit ? `Cofre: ${vaultHit.name}${vaultHit.expiresAt ? ` · validade ${vaultHit.expiresAt}` : ""}` : "Sem documento correspondente no Cofre."}
+              </p>
+            ) : null}
+            <div className="mt-1 flex flex-wrap gap-2">
+              {kind === "document" && existing ? (
+                <>
+                  <button type="button" className="text-xs font-medium text-[#2563eb]" onClick={() => onOpen(existing.id)}>Abrir</button>
+                  <button type="button" className="text-xs font-medium text-[#2563eb]" onClick={() => { onOpen(existing.id); onFill(existing.id) }}>Preencher com perguntas</button>
+                </>
+              ) : null}
+              {kind === "document" && !existing ? (
+                <button type="button" className="text-xs font-medium text-[#2563eb]" onClick={() => void createDocument(item.label)}>Criar documento</button>
+              ) : null}
+              {kind === "attachment" ? (
+                <>
+                  <a className="text-xs font-medium text-[#2563eb]" href="/softwarecompany/platform/cofre/">Anexar do Cofre</a>
+                  <a className="text-xs font-medium text-[#2563eb]" href="/softwarecompany/platform/cofre/">Carregar no Cofre</a>
+                </>
+              ) : null}
+              {kind === "review" ? (
+                <button type="button" className="text-xs font-medium text-[#2563eb]" onClick={() => onAsk("Revê o preço e o prazo desta proposta face ao preço base e ao prazo de execução do concurso.")}>Pedir ajuda</button>
+              ) : null}
+              {kind === "document" && !existing ? (
+                <button type="button" className="text-xs font-medium text-[#2563eb]" onClick={() => void createDocument(item.label)}>Pedir ajuda</button>
+              ) : null}
+            </div>
+          </div>
+        )
+      })}
+      {placeholders.map((item) => (
+        <button key={item} type="button" className="rounded-lg border px-3 py-2 text-left text-xs" onClick={() => onAsk(`Ajuda-me a preencher ${item} em ${documentTitle}.`)}>{item}</button>
       ))}
     </div>
   )

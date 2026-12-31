@@ -221,6 +221,36 @@ export function registerProposalWorkspaceRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post("/api/v1/proposals/:id/suggestions/create", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    if (denyProposals(user, reply, true)) return;
+    const { id } = request.params as { id: string };
+    if (!(await ownedProposal(id, user.companyId))) return reply.code(404).send({ error: "not_found" });
+    const parsed = z.object({ label: z.string().trim().min(2).max(160) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Indique o documento a criar." });
+    try {
+      const { createSuggestionDocument } = await import("./proposal-suggestion.js");
+      const result = await createSuggestionDocument({
+        companyId: user.companyId,
+        proposalId: id,
+        authorId: user.id,
+        label: parsed.data.label,
+      });
+      if (result.status !== 200) return reply.code(result.status).send(result.body);
+      if (result.body.created) {
+        await pool.query(
+          `INSERT INTO assistant_messages (company_id, scope_type, scope_id, role, content, metadata)
+           VALUES ($1, 'proposal', $2, 'assistant', $3, $4::jsonb)`,
+          [user.companyId, id, result.body.message, JSON.stringify({ kind: "document_created", documentId: result.body.documentId })],
+        );
+      }
+      return result.body;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível criar o documento.";
+      return reply.code(502).send({ error: "provider", message });
+    }
+  });
+
   app.patch("/api/v1/proposals/:id/checklist", { preHandler: requireUser }, async (request, reply) => {
     const user = request.authUser!;
     if (denyProposals(user, reply, true)) return;

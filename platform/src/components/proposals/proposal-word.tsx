@@ -15,6 +15,7 @@ import {
 } from "@/lib/proposal-document"
 import { fileToProposalImage, imageHtml, isProposalImage } from "@/lib/proposal-image"
 import { coverPageCount, editorHtmlWithoutBreaks, pageBox, pageHeightPx, ProposalPagedSheets, syncEditPageBreaks } from "@/components/proposals/proposal-pages"
+import { applyInsert } from "@/lib/proposal-insert"
 import { cn } from "@/lib/utils"
 
 export type WordHeader = {
@@ -202,6 +203,38 @@ export function ProposalWord({
   function activeEditor() {
     return editors.current[activeId] ?? null
   }
+
+  useEffect(() => {
+    function onApply(event: Event) {
+      const plan = (event as CustomEvent<{ insertableContent: string; operation: string; target: string; choice: "replace" | "cursor" | "end" }>).detail
+      const editor = editors.current[activeId]
+      if (!editor || !plan) return
+      const selectionText = window.getSelection()?.toString() ?? ""
+      const result = applyInsert(editor.innerHTML, {
+        chatMessage: "",
+        insertableContent: plan.insertableContent,
+        operation: (plan.operation as "replace_selection" | "replace_section" | "replace_placeholder" | "replace_document" | "append") || "append",
+        target: plan.target,
+      }, plan.choice, selectionText)
+      if (result.applied === "missing" && plan.choice === "replace") {
+        window.alert("Não encontrei o texto a substituir. Use Inserir no cursor ou Adicionar no fim.")
+        return
+      }
+      editor.focus()
+      const nextHtml = result.applied === "cursor" || result.applied === "end" || plan.choice !== "replace"
+        ? `${editor.innerHTML}${plan.insertableContent.startsWith("<") ? plan.insertableContent : `<p>${plan.insertableContent}</p>`}`
+        : result.html
+      const applied = document.execCommand("selectAll") && document.execCommand("insertHTML", false, nextHtml)
+      if (!applied) editor.innerHTML = nextHtml
+      const mark = editor.querySelector("p, h1, h2, h3")
+      mark?.scrollIntoView({ block: "center" })
+      editor.style.outline = "2px solid #86efac"
+      window.setTimeout(() => { editor.style.outline = "" }, 1200)
+      commit(activeId)
+    }
+    window.addEventListener("portico-apply-insert", onApply)
+    return () => window.removeEventListener("portico-apply-insert", onApply)
+  })
 
   function commit(id = activeId) {
     const editor = editors.current[id]
