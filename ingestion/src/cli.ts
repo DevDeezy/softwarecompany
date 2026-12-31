@@ -14,11 +14,11 @@ function arg(name: string) {
   return process.argv[index + 1];
 }
 
-function daysFromArgs() {
+function daysFromArgs(max = 7) {
   const value = arg("--days");
-  const days = value ? Number(value) : 7;
-  if (!Number.isInteger(days) || days < 1 || days > 7) {
-    throw new Error(`Intervalo inválido: ${value ?? days}. O catch-up do portal cobre no máximo 7 dias.`);
+  const days = value ? Number(value) : Math.min(7, max);
+  if (!Number.isInteger(days) || days < 1 || days > max) {
+    throw new Error(`Intervalo inválido: ${value ?? days}. O máximo é ${max} dias.`);
   }
   return days;
 }
@@ -88,6 +88,15 @@ async function daemon() {
         console.error(JSON.stringify({ event: "cron-failed", message: String(error) }));
       });
   });
+  cron.schedule(process.env.DR_SYNC_CRON || "30 6 * * *", () => {
+    syncDr(3)
+      .then(() => downloadPendingSourceDocuments())
+      .then(() => notifyAlerts())
+      .then(() => notifyEmailAlerts())
+      .catch((error) => {
+        console.error(JSON.stringify({ event: "dr-cron-failed", message: String(error) }));
+      });
+  });
   for (;;) {
     const job = await claimJob();
     if (job) await runJob(job);
@@ -119,7 +128,7 @@ try {
     await syncContracts({ year: yearFromArgs(), full: process.argv.includes("--full") });
     await downloadPendingSourceDocuments();
   } else if (command === "dr") {
-    await syncDr(daysFromArgs());
+    await syncDr(daysFromArgs(30));
     await downloadPendingSourceDocuments();
     await notifyAlerts();
     await notifyEmailAlerts();

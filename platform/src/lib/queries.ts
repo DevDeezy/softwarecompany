@@ -26,6 +26,7 @@ export type TenderFilters = {
   status: string
   coveredOnly: boolean
   sort: string
+  source: string
 }
 
 export const DEFAULT_FILTERS: TenderFilters = {
@@ -43,6 +44,7 @@ export const DEFAULT_FILTERS: TenderFilters = {
   status: "abertos",
   coveredOnly: false,
   sort: "prazo",
+  source: "todas",
 }
 
 export function tenderStatus(

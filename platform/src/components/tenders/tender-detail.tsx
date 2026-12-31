@@ -79,6 +79,7 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
   const sections = sectionsOf(record)
   const status = deadlineStatus(record.deadline)
   const id = text(record.id)
+  const drUrl = [text(record.source_url), text(record.sourceUrl), text(extra.dreUrl)].find((value) => value.includes("diariodarepublica.pt")) ?? ""
   const location = readLocation(record.location)
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("resumo")
   const [assistantOpen, setAssistantOpen] = useDetailAssistantOpen()
@@ -155,6 +156,12 @@ export function TenderDetail({ record }: { record: Record<string, unknown> }) {
               <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${status === "Encerrado" ? "bg-slate-100 text-slate-600" : "bg-[#dcfce7] text-[#15803d]"}`}>
                 <span className="size-1.5 rounded-full bg-current" />
                 {status === "Aberto" ? "Concurso em aberto" : status === "A encerrar" ? "Concurso a encerrar" : "Concurso encerrado"}
+              </span>
+            ) : null}
+            {drUrl ? (
+              <span className="ml-2 inline-flex items-center gap-2">
+                <span className="rounded-full bg-[#eff6ff] px-2.5 py-1 text-xs font-medium text-[#1d4ed8]">Diário da República</span>
+                <a href={drUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-[#2563eb] underline-offset-4 hover:underline">Ver no DR</a>
               </span>
             ) : null}
             <h1 className="mt-2 text-[22px] leading-7 font-semibold tracking-tight text-[#0f172a] md:text-2xl">{title}</h1>

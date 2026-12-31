@@ -121,6 +121,7 @@ export function readTenderQuery(search: string): { filters: TenderFilters; cpv: 
       maxValue: params.get("max")?.replace(/[^\d]/g, "") ?? "",
       deadlineUntil: params.get("prazo")?.trim() ?? "",
       sort: kept(params, "ordem", DEFAULT_FILTERS.sort, TENDER_SORTS),
+      source: kept(params, "fonte", DEFAULT_FILTERS.source, new Set(["todas", "dre", "dados-gov"])),
     },
   }
 }
@@ -138,6 +139,7 @@ export function tenderQueryValues(filters: TenderFilters, cpv: string, page: num
     max: filters.maxValue.trim(),
     prazo: filters.deadlineUntil.trim(),
     ordem: filters.sort !== "prazo" ? filters.sort : "",
+    fonte: filters.source !== "todas" ? filters.source : "",
     page: page > 1 ? String(page) : "",
     cpvSub: includeSubcodes ? "" : "0",
     local: location.trim(),

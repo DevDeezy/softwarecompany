@@ -108,10 +108,11 @@ docker compose run --no-deps --rm ingestion contracts --portal --days 7
 docker compose run --no-deps --rm ingestion sync --portal --days 7
 ```
 
-Diário da República, Série II, Parte L, last N days (default 7):
+Diário da República, Série II, Parte L. The daily task runs the last 3 days. A one-off backfill covers up to 30 days:
 
 ```bash
-docker compose run --no-deps --rm ingestion dr --days 7
+docker compose run --no-deps --rm ingestion dr --days 3
+docker compose run --no-deps --rm ingestion dr --days 30
 ```
 
 The client identifies itself as `Portico/1.0 (+https://www.diogomendes.me)`, waits 3–5 seconds between requests, and stops on refusal. Announcements are matched to existing `tenders` rows by the DR announcement number so a later dados.gov.pt import updates the same row.

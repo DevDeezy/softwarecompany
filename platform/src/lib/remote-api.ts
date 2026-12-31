@@ -41,6 +41,7 @@ type RemoteTender = {
   deadline: string | null
   deadlineTime: string | null
   constructionRelevant: boolean
+  source?: string | null
   sourceUrl: string | null
   pdfUrl: string | null
   baseUrl: string | null
@@ -232,6 +233,7 @@ export type TenderQuery = {
   limit?: number
   offset?: number
   compatibleOnly?: boolean
+  source?: string
 }
 
 export type TenderPage = {
@@ -455,6 +457,7 @@ function toUiTender(row: RemoteTender): Tender {
     penalties: "",
     obligations: [],
     platform: row.sourceUrl ?? "BASE",
+    source: row.source ?? null,
     sourceUrl: row.sourceUrl,
     pdfUrl: row.pdfUrl,
     baseUrl: row.baseUrl,

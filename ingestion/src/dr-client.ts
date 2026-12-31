@@ -1,4 +1,5 @@
-export const DR_USER_AGENT = "Portico/1.0 (+https://www.diogomendes.me)";
+export const DR_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 export const DR_REFUSAL_MESSAGE = "Diário da República refused, stopping until next run";
 export const DR_RETRY_WAIT_MS = 30_000;
 
@@ -12,7 +13,7 @@ export class DrRefusedError extends Error {
 }
 
 export function isDrRefusal(status: number, body: string) {
-  if (status === 403 || status === 404 || status === 429 || status >= 500) return true;
+  if (status === 403 || status === 429 || status >= 500) return true;
   const trimmed = body.trim();
   if (!trimmed) return true;
   if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("<rss") || trimmed.startsWith("<?xml")) {
@@ -80,6 +81,7 @@ async function attempt(url: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("user-agent", DR_USER_AGENT);
   headers.set("accept-language", "pt-PT");
+  deps.log(`[dr] ${init.method ?? "GET"} ${url.replace("https://diariodarepublica.pt", "")}`);
   const response = await deps.fetchImpl(url, {
     ...init,
     headers,
@@ -99,11 +101,20 @@ async function polite(url: string, init: RequestInit = {}) {
   } catch (error) {
     networkError = error;
   }
+  deps.log(`[dr] retry after ${DR_RETRY_WAIT_MS / 1000}s`);
   await deps.sleep(DR_RETRY_WAIT_MS);
   try {
     const second = await attempt(url, init);
     if (!isDrRefusal(second.status, second.body) && second.status < 400) return second;
     if (isDrRefusal(second.status, second.body)) sawRefusal = true;
+  } catch (error) {
+    networkError = networkError ?? error;
+  }
+  await deps.sleep(DR_RETRY_WAIT_MS * 2);
+  try {
+    const third = await attempt(url, init);
+    if (!isDrRefusal(third.status, third.body) && third.status < 400) return third;
+    if (isDrRefusal(third.status, third.body)) sawRefusal = true;
   } catch (error) {
     networkError = networkError ?? error;
   }
@@ -182,7 +193,28 @@ export async function fetchDrText(url: string) {
   return response.body;
 }
 
-export async function serie2Diary(date: string) {
+export type DrDiary = {
+  id: string;
+  number: string;
+  date: string;
+  key: string;
+  title: string;
+  supplement: boolean;
+};
+
+function diaryFromRow(item: Record<string, unknown>, date: string): DrDiary {
+  const title = String(item.Title ?? "");
+  return {
+    id: String(item.DiarioRepublicaId ?? ""),
+    number: String(item.Numero ?? ""),
+    date: String(item.DataPublicacao ?? date).slice(0, 10),
+    key: String(item.LinkSitemap ?? "").split("/").pop() ?? "",
+    title,
+    supplement: /suplemento/i.test(title),
+  };
+}
+
+export async function serie2Diaries(date: string) {
   const api = await apiVersion(
     "dr.Home.WB_Serie2_List.mvc.js",
     "DataActionObterDiarioDoDiaSerie2AndApplicationSettings",
@@ -199,18 +231,18 @@ export async function serie2Diary(date: string) {
     },
   );
   const list = ((data.DiarioByDiaList as { List?: Record<string, unknown>[] } | undefined)?.List) ?? [];
-  const diary = list.find((item) => String(item.DataPublicacao ?? "").slice(0, 10) === date) ?? list[0];
-  if (!diary) return null;
-  return {
-    id: String(diary.DiarioRepublicaId ?? ""),
-    number: String(diary.Numero ?? ""),
-    date: String(diary.DataPublicacao ?? date).slice(0, 10),
-    key: String(diary.LinkSitemap ?? "").split("/").pop() ?? "",
-    title: String(diary.Title ?? ""),
-  };
+  return list
+    .filter((item) => String(item.DataPublicacao ?? "").slice(0, 10) === date)
+    .map((item) => diaryFromRow(item, date))
+    .filter((item) => item.id);
 }
 
-export async function parteLId(diary: { id: string; number: string; date: string; key: string }) {
+export async function serie2Diary(date: string) {
+  const diaries = await serie2Diaries(date);
+  return diaries.find((item) => !item.supplement) ?? diaries[0] ?? null;
+}
+
+export async function parteLId(diary: { id: string; number: string; date: string; key: string; supplement?: boolean }) {
   const api = await apiVersion("dr.Home.ConteudoSerieII.mvc.js", "DataActionGetPartes");
   const data = await postAction(
     "screenservices/dr/Home/ConteudoSerieII/DataActionGetPartes",
@@ -225,7 +257,7 @@ export async function parteLId(diary: { id: string; number: string; date: string
       _numeroInDataFetchStatus: 1,
       Key: diary.key,
       _keyInDataFetchStatus: 1,
-      IsSuplemento: false,
+      IsSuplemento: Boolean(diary.supplement),
       _isSuplementoInDataFetchStatus: 1,
     },
   );
@@ -321,7 +353,63 @@ export async function listParteL(diary: { id: string; number: string; date: stri
     },
   );
   const items = ((data.DetalheConteudo as { List?: Record<string, unknown>[] } | undefined)?.List) ?? [];
-  return { count: Number(data.Count ?? items.length), items };
+  const count = Number(data.Count ?? items.length);
+  if (count > items.length && items.length > 0) {
+    let start = items.length;
+    while (start < count && start < 2000) {
+      const page = await postAction(
+        "screenservices/dr/Legislacao_Conteudos/Conteudo_Det_Diario/DataActionGetDadosAndApplicationSettings",
+        api,
+        "Legislacao_Conteudos.Conteudo_Detalhe",
+        {
+          Diplomas_DetalheConteudo: { List: [], EmptyListItem: {} },
+          ParteIdAux: parteId,
+          IsFinished: false,
+          DiplomaIds: { List: [], EmptyListItem: "0" },
+          ShowZoom: false,
+          DiarioIdAux: diary.id,
+          TipoConteudosBools: {
+            AcordaosSTA: false, Atos1: false, Atos2: false, AtosSocietarios: false, DGAP: false,
+            DGODOUT: false, DiarioRepublica: false, Jurisprudencia: false, Legacor: false, REGTRAB: false,
+          },
+          EmissorVar: "",
+          PesquisaAvancada_Struct: emptySearch(),
+          ResultsByPage: "",
+          StartIndex: start,
+          MaxRecords: 500,
+          SumarioCompleto: false,
+          Emissor_DesignacaoAux: "",
+          IsToPrintAux: false,
+          HaveSubscription: false,
+          SubscricaoServicoId: "0",
+          DiarioId: diary.id,
+          _diarioIdInDataFetchStatus: 1,
+          ParteId: parteId,
+          _parteIdInDataFetchStatus: 1,
+          IsSerieI: false,
+          _isSerieIInDataFetchStatus: 1,
+          ScrollTo: "",
+          _scrollToInDataFetchStatus: 1,
+          CurrentZoom: "1",
+          _currentZoomInDataFetchStatus: 1,
+          Diario_DetalheConteudo: {
+            Id: diary.id,
+            Titulo: diary.title,
+            Numero: diary.number,
+            DataPublicacao: diary.date,
+            Serie: "II",
+            TipoConteudo: "DiarioRepublica",
+          },
+          _diario_DetalheConteudoInDataFetchStatus: 1,
+        },
+      );
+      const next = ((page.DetalheConteudo as { List?: Record<string, unknown>[] } | undefined)?.List) ?? [];
+      if (next.length === 0) break;
+      items.push(...next);
+      start += next.length;
+    }
+  }
+  return { count, items };
 }
 
 export async function fetchDrDetail(linkSitemap: string) {

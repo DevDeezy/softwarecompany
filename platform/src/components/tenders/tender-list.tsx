@@ -143,6 +143,7 @@ export function TenderList() {
     filters.status,
     filters.sort,
     filters.coveredOnly,
+    filters.source,
   ])
 
   useEffect(() => {
@@ -169,6 +170,7 @@ export function TenderList() {
       status: statusParam(filters.status),
       sort: sortParam(filters.sort),
       compatibleOnly: filters.coveredOnly || undefined,
+      source: filters.source !== "todas" ? filters.source : undefined,
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
     })
@@ -345,6 +347,16 @@ export function TenderList() {
             Apenas compatíveis com o meu alvará
           </label>
           <FieldSelect
+            label="Fonte"
+            value={filters.source}
+            onChange={(source) => patch({ source })}
+            options={[
+              { value: "todas", label: "Todas as fontes" },
+              { value: "dre", label: "Diário da República" },
+              { value: "dados-gov", label: "dados.gov / BASE" },
+            ]}
+          />
+          <FieldSelect
             label="Ordenar"
             value={filters.sort}
             onChange={(sort) => patch({ sort })}
@@ -423,6 +435,9 @@ export function TenderList() {
                             {tender.entity}
                             {tender.reference ? ` · ${tender.reference}` : ""}
                           </span>
+                          {isDrTender(tender) ? (
+                            <span className="mt-1 inline-flex rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-medium text-[#1d4ed8]">Diário da República</span>
+                          ) : null}
                         </TableCell>
                         <TableCell>{tender.distrito || "—"}</TableCell>
                         <TableCell className="whitespace-normal">
@@ -468,6 +483,9 @@ export function TenderList() {
                     {tender.entity}
                     {tender.distrito ? ` · ${tender.distrito}` : ""}
                   </span>
+                  {isDrTender(tender) ? (
+                    <span className="mt-2 inline-flex rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-medium text-[#1d4ed8]">Diário da República</span>
+                  ) : null}
                   <span className="mt-3 block text-right text-sm">
                     <span className="block font-medium tabular-nums">
                       {tender.estimatedValue ? formatEUR(tender.estimatedValue) : "—"}
@@ -550,8 +568,13 @@ function filtersAreActive(filters: TenderFilters, q: string, cpvCodes: string[],
       filters.maxValue ||
       filters.deadlineUntil ||
       filters.status !== DEFAULT_FILTERS.status ||
-      filters.coveredOnly,
+      filters.coveredOnly ||
+      filters.source !== DEFAULT_FILTERS.source,
   )
+}
+
+function isDrTender(tender: { source?: string | null; sourceUrl?: string | null }) {
+  return tender.source === "dre" || Boolean(tender.sourceUrl?.includes("diariodarepublica.pt"))
 }
 
 function alertPayload(

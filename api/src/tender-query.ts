@@ -17,6 +17,7 @@ export type TenderFilters = {
   minValue?: number;
   maxValue?: number;
   status: "open" | "closed" | "all";
+  source?: "dre" | "dados-gov" | "dr";
   sort:
     | "deadline-asc"
     | "deadline-desc"
@@ -77,9 +78,12 @@ export async function searchTenders(filters: TenderFilters) {
     `($12::text = 'all'
       OR ($12 = 'open' AND (t.deadline IS NULL OR t.deadline >= CURRENT_DATE))
       OR ($12 = 'closed' AND t.deadline IS NOT NULL AND t.deadline < CURRENT_DATE))`,
+    `($13::text IS NULL
+      OR ($13 = 'dre' AND (t.source = 'dre' OR t.source_url ILIKE '%diariodarepublica.pt%' OR t.extra->>'dreUrl' IS NOT NULL))
+      OR ($13 = 'dados-gov' AND t.source = 'dados-gov'))`,
   ];
   if (filters.compatibleOnly && filters.companyId) {
-    where.push(compatibleOnlySql("$13"));
+    where.push(compatibleOnlySql("$14"));
   }
   const params = [
     filters.q ? likeContains(filters.q) : null,
@@ -96,6 +100,7 @@ export async function searchTenders(filters: TenderFilters) {
     filters.minValue ?? null,
     filters.maxValue ?? null,
     filters.status,
+    filters.source ?? null,
   ];
   if (filters.compatibleOnly && filters.companyId) params.push(filters.companyId);
   const limitParam = params.length + 1;
@@ -121,6 +126,7 @@ export async function searchTenders(filters: TenderFilters) {
               t.publication_date AS "publicationDate",
               t.deadline, t.deadline_time AS "deadlineTime",
               t.construction_relevant AS "constructionRelevant",
+              t.source,
               t.source_url AS "sourceUrl",
               t.announcement_number AS "announcementNumber",
               t.procedure_code AS "procedureCode",

@@ -260,7 +260,72 @@ async function findTenderByAnnouncement(
       LIMIT 1`,
     [announcementNumber, authorityNif ?? null, authorityName ?? null],
   );
-  return result.rows[0] ?? null;
+  if (result.rows[0]) return result.rows[0];
+  const unique = await client.query<TenderHit>(
+    `SELECT id, source, external_id, content_hash, source_url, extra
+       FROM tenders
+      WHERE announcement_number = $1
+      ORDER BY CASE WHEN source = 'dados-gov' THEN 0 ELSE 1 END, updated_at DESC
+      LIMIT 2`,
+    [announcementNumber],
+  );
+  return unique.rows.length === 1 ? unique.rows[0] : null;
+}
+
+export async function findTenderForDr(
+  client: pg.PoolClient,
+  input: {
+    announcementNumber: string | null;
+    authorityNif: string | null;
+    authorityName: string | null;
+    title: string;
+    publicationDate: string | null;
+    dreUrl: string | null;
+  },
+) {
+  if (input.announcementNumber) {
+    const byNumber = await findTenderByAnnouncement(client, input.announcementNumber, input.authorityNif, input.authorityName);
+    if (byNumber) return byNumber;
+  }
+  if (input.dreUrl) {
+    const byUrl = await client.query<TenderHit>(
+      `SELECT id, source, external_id, content_hash, source_url, extra
+         FROM tenders
+        WHERE source_url = $1 OR extra->>'dreUrl' = $1
+        ORDER BY CASE WHEN source = 'dados-gov' THEN 0 ELSE 1 END, updated_at DESC
+        LIMIT 1`,
+      [input.dreUrl],
+    );
+    if (byUrl.rows[0]) return byUrl.rows[0];
+  }
+  if (!input.authorityNif || !input.publicationDate || !input.title.trim()) return null;
+  const candidates = await client.query<TenderHit & { title: string }>(
+    `SELECT id, source, external_id, content_hash, source_url, extra, title
+       FROM tenders
+      WHERE contracting_authority_nif = $1
+        AND publication_date BETWEEN ($2::date - 3) AND ($2::date + 3)
+      ORDER BY updated_at DESC
+      LIMIT 20`,
+    [input.authorityNif, input.publicationDate],
+  );
+  const wanted = normalizeTitle(input.title);
+  const match = candidates.rows.find((row) => titleSimilarity(wanted, normalizeTitle(row.title)) >= 0.72);
+  return match ?? null;
+}
+
+function normalizeTitle(value: string) {
+  return value.toLocaleLowerCase("pt-PT").normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function titleSimilarity(left: string, right: string) {
+  if (!left || !right) return 0;
+  if (left === right) return 1;
+  const a = new Set(left.split(" ").filter((part) => part.length > 2));
+  const b = new Set(right.split(" ").filter((part) => part.length > 2));
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const part of a) if (b.has(part)) shared += 1;
+  return shared / Math.max(a.size, b.size);
 }
 
 async function findTenderBySourceId(client: pg.PoolClient, source: string, externalId: string) {
@@ -347,6 +412,7 @@ async function updateTenderRow(
        publication_date = COALESCE($15, publication_date),
        deadline = COALESCE($16, deadline),
        deadline_time = COALESCE($17, deadline_time),
+       execution_months = COALESCE($26, execution_months),
        district = COALESCE($18, district),
        municipality = COALESCE($19, municipality),
        source_url = COALESCE($20, source_url),
@@ -383,6 +449,7 @@ async function updateTenderRow(
       mapped.constructionRelevant,
       input.hash,
       JSON.stringify(input.extra),
+      typeof input.extra.executionMonths === "number" ? input.extra.executionMonths : null,
     ],
   );
   await client.query(`DELETE FROM tender_alvara_requirements WHERE tender_id = $1 AND inferred`, [id]);
@@ -410,9 +477,14 @@ export async function upsertMappedTender(
 ): Promise<"new" | "updated" | "unchanged" | "failed"> {
   const mapped = input.mapped;
   const existing = (await findTenderBySourceId(client, input.source, mapped.externalId))
-    ?? (mapped.announcementNumber
-      ? await findTenderByAnnouncement(client, mapped.announcementNumber, mapped.authorityNif, mapped.authorityName)
-      : null);
+    ?? await findTenderForDr(client, {
+      announcementNumber: mapped.announcementNumber,
+      authorityNif: mapped.authorityNif,
+      authorityName: mapped.authorityName,
+      title: mapped.title,
+      publicationDate: mapped.publicationDate,
+      dreUrl: mapped.sourceUrl,
+    });
   const incomingSections = Array.isArray(mapped.extra.drSections) && mapped.extra.drSections.length > 0;
   const storedSections = Array.isArray(existing?.extra?.drSections) && existing.extra.drSections.length > 0;
   if (existing?.content_hash === input.hash && existing.source === input.source && (!incomingSections || storedSections)) {

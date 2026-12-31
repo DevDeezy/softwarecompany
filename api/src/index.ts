@@ -322,6 +322,10 @@ const tenderQuery = z.object({
     (value) => (value === "" || value === undefined || value === null ? undefined : value),
     z.enum(["1", "true", "0", "false"]).optional(),
   ),
+  source: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z.enum(["dre", "dados-gov", "dr"]).optional(),
+  ),
 });
 
 const cpvQuery = z.object({

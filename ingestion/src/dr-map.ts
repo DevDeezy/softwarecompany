@@ -179,11 +179,17 @@ export function parseDrText(text: string) {
     cpvs.push({ code, label: (match[2] ?? "").trim() });
   }
   const deadlineRaw = field(text, "Prazo para apresentação das propostas");
+  const executionRaw = field(text, "Prazo de execução do contrato");
+  const original = text.match(/An[uú]ncio de procedimento n\.º\s*(\d+\/\d{4})/i)?.[1] ?? null;
+  const criterion = field(text, "Nome") && /crit[eé]rio de adjudica/i.test(text)
+    ? field(text, "Nome")
+    : null;
   return {
     authorityName: field(text, "Designação da entidade adjudicante"),
     authorityNif: field(text, "NIPC"),
     district: field(text, "Distrito"),
     municipality: field(text, "Concelho"),
+    nuts: field(text, "NUT III"),
     title: field(text, "Designação do contrato"),
     object: field(text, "Descrição"),
     procedureLabel: field(text, "Tipo de Procedimento") ?? field(text, "Modelo de Anúncio"),
@@ -191,9 +197,22 @@ export function parseDrText(text: string) {
     basePrice: parsePrice((field(text, "Valor do preço base do procedimento") ?? field(text, "Preço base s/IVA") ?? "").replace(/\s*EUR$/i, "")),
     deadline: isoFromPt(deadlineRaw),
     deadlineTime: deadlineRaw?.match(/(\d{2}:\d{2})/)?.[1] ?? null,
+    executionMonths: executionMonths(executionRaw),
+    awardCriterion: criterion,
+    platform: field(text, "Plataforma eletrónica utilizada pela entidade adjudicante"),
     piecesUrl: field(text, "Link para acesso às peças do concurso (URL)"),
+    originalAnnouncement: original && /altera[cç][aã]o|retifica/i.test(text) ? original : null,
     cpvs,
   };
+}
+
+function executionMonths(value: string | null) {
+  if (!value) return null;
+  const months = value.match(/(\d+)\s*MESES/i);
+  if (months) return Number(months[1]);
+  const days = value.match(/(\d+)\s*DIAS/i);
+  if (days) return Math.max(1, Math.round(Number(days[1]) / 30));
+  return null;
 }
 
 export function drePageUrl(linkSitemap: string | null | undefined) {
@@ -218,6 +237,8 @@ export function mapDrAnnouncement(input: {
   const pageUrl = drePageUrl(detail.LinkSitemap) ?? input.rss?.pageUrl ?? null;
   const pdfUrl = detail.URL_PDF?.trim() || input.rss?.pdfUrl || null;
   const title = (parsed.title || detail.Sumario || input.list?.summary || input.rss?.summary || announcementNumber).trim();
+  const heading = `${detail.Titulo ?? ""} ${input.list?.title ?? ""}`;
+  const alteration = Boolean(input.list?.alteration) || /altera[cç][aã]o|retifica/i.test(`${heading} ${text.slice(0, 240)}`);
   return {
     externalId,
     title,
@@ -226,7 +247,7 @@ export function mapDrAnnouncement(input: {
     authorityNif: parsed.authorityNif,
     procedureType: mapProcedure(parsed.procedureLabel ?? undefined),
     procedureLabel: parsed.procedureLabel,
-    actType: "Anúncio de procedimento",
+    actType: alteration ? "Alteração ao anúncio" : "Anúncio de procedimento",
     contractTypes: mapContractTypes(parsed.contractType ? [parsed.contractType] : []),
     cpvCodes,
     cpvLabels: parsed.cpvs.map((item) => item.label).filter(Boolean),
@@ -244,10 +265,17 @@ export function mapDrAnnouncement(input: {
       dreUrl: pageUrl,
       pdfUrl,
       diary: detail.Publicacao ?? null,
+      dreNumber: detail.Publicacao?.match(/n\.º\s*(\d+\/\d{4})/i)?.[1] ?? null,
+      dreSeries: detail.Serie ?? "II",
       deadlineTime: parsed.deadlineTime,
       district: parsed.district,
       municipality: parsed.municipality,
-      alteration: input.list?.alteration ? true : null,
+      nuts: parsed.nuts,
+      executionMonths: parsed.executionMonths,
+      awardCriterion: parsed.awardCriterion,
+      platform: parsed.platform,
+      originalAnnouncement: parsed.originalAnnouncement,
+      alteration: alteration ? true : null,
       drSections: parseDrSections(text),
     }),
   };

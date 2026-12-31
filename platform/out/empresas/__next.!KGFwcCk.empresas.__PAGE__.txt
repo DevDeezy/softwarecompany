@@ -3,12 +3,12 @@
 5:"/softwarecompany/platform/_next/static/chunks/3bx40pwy5kb_4.js"
 6:"/softwarecompany/platform/_next/static/chunks/1wf2devasyl5a.js"
 7:"/softwarecompany/platform/_next/static/chunks/27bz60tltq8o8.js"
-8:"/softwarecompany/platform/_next/static/chunks/1cyx2vi5yzpjg.js"
-9:"/softwarecompany/platform/_next/static/chunks/0lxmjq3qfcwjf.js"
+8:"/softwarecompany/platform/_next/static/chunks/37s-u9b6gcj1j.js"
+9:"/softwarecompany/platform/_next/static/chunks/3uhkm5-01czdq.js"
 a:"/softwarecompany/platform/_next/static/chunks/2e-nwbx9-r_gk.js"
 b:I[39756,["$4","$5","$6","$7","$8","$9","$a"],"default"]
 c:I[37457,["$4","$5","$6","$7","$8","$9","$a"],"default"]
-11:"/softwarecompany/platform/_next/static/chunks/3e8hk4tgbe8mo.js"
+11:"/softwarecompany/platform/_next/static/chunks/1qw-sljx7cswl.js"
 12:"/softwarecompany/platform/_next/static/chunks/13c1j-wm6j6dr.js"
 13:"/softwarecompany/platform/_next/static/chunks/1teut493ynx1p.js"
 14:"/softwarecompany/platform/_next/static/chunks/2ztlp5tew-hmn.js"
@@ -29,7 +29,7 @@ f:X
 10:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$3","c",{"children":[["$","$L18",null,{}],[["$","script","script-0",{"src":"/softwarecompany/platform/_next/static/chunks/22j8fz4l-s-v7.js","async":true}],["$","script","script-1",{"src":"/softwarecompany/platform/_next/static/chunks/393uajvyq-ujk.js","async":true}]],["$","$L19",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1b"}]}]]}],"p":"$@1c","v":null,"s":"$f"}}]]
 2:[["children",{"s":"empresas","h":64,"d":{"r":["$","$3","c",{"children":[null,["$","$Lb",null,{"parallelRouterKey":"children","template":["$","$Lc",null,{}]}]]}],"p":"$@d","v":"$e","s":"$f"},"c":"$Q10"}]]
 1:[["children",{"s":"(app)","h":32,"c":"$Q2"}]]
-0:{"t":{"t":{"s":"","h":80,"c":"$Q1"},"h":{"r":["$","$3","h",{"children":[null,["$","$L1e",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L20",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Empresas · Pórtico"}],["$","meta","1",{"name":"description","content":"Concursos, contratos e alertas de contratação pública em Portugal."}],["$","link","2",{"rel":"icon","href":"/softwarecompany/platform/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","$L21","3",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@22","v":null,"s":"$f"}},"a":"$@23","u":"$@24","b":"MiqZXduZkRXRMp9QIfQrv"}
+0:{"t":{"t":{"s":"","h":80,"c":"$Q1"},"h":{"r":["$","$3","h",{"children":[null,["$","$L1e",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L20",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Empresas · Pórtico"}],["$","meta","1",{"name":"description","content":"Concursos, contratos e alertas de contratação pública em Portugal."}],["$","link","2",{"rel":"icon","href":"/softwarecompany/platform/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","$L21","3",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@22","v":null,"s":"$f"}},"a":"$@23","u":"$@24","b":"Lx7NKBtAUKH_gskcFRLdW"}
 1b:null
 24:true
 f:300

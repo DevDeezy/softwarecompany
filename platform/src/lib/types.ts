@@ -95,6 +95,7 @@ export type Tender = {
   obligations: string[]
   lots?: string[]
   platform: string
+  source?: string | null
   sourceUrl?: string | null
   pdfUrl?: string | null
   baseUrl?: string | null
