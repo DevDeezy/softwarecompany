@@ -27,6 +27,8 @@ import {
   type ProposalDocument,
   type ProposalLayout,
 } from "@/lib/proposal-document"
+import { separateEmbeddedDocuments } from "@/lib/proposal-separate"
+import { documentDocx, downloadBlob, zipFiles } from "@/lib/proposal-export"
 import { downloadProposalPdf } from "@/lib/proposal-pdf"
 import { coverageFor } from "@/lib/queries"
 import { getPublicTenderReference, replaceInternalTenderId } from "@/lib/tender-reference"
@@ -52,7 +54,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const [mode, setMode] = useState<ViewMode>("editar")
   const [zoom, setZoom] = useState(1)
   const [layout, setLayout] = useState<ProposalLayout>(readLayout({}))
-  const [previewScope, setPreviewScope] = useState<"documento" | "proposta">("proposta")
+  const [previewScope, setPreviewScope] = useState<"documento" | "proposta">("documento")
   const [newTitle, setNewTitle] = useState("")
   const [dirty, setDirty] = useState(false)
   const [alvaraOpen, setAlvaraOpen] = useState(false)
@@ -114,8 +116,10 @@ export function ProposalEditor({ id }: { id: string }) {
   if (latest && bufferFor !== latest.id) {
     const sections = latest.sections ?? {}
     setBufferFor(latest.id)
-    setBuffer(sections)
-    setDocuments(listDocuments(sections))
+    const listed = listDocuments(sections)
+    const repaired = separateEmbeddedDocuments(sections, listed)
+    setBuffer(repaired.sections)
+    setDocuments(listed)
     setLayout(readLayout(sections))
     setViewingId(latest.id)
     setActive(listDocuments(sections)[0]?.id ?? "identificacao")
@@ -181,6 +185,23 @@ export function ProposalEditor({ id }: { id: string }) {
     void exportPdfFile(scope)
   }
 
+  function exportDocx(all: boolean) {
+    const source = currentSections()
+    const docs = all
+      ? listDocuments(source)
+      : activeDocument ? [activeDocument] : []
+    const files = docs.map((document) => ({
+      name: `${document.title.replace(/[^\w.-]+/g, "-").slice(0, 60) || "documento"}.docx`,
+      data: documentDocx(document.title, source[document.id] ?? ""),
+    }))
+    if (files.length === 1) downloadBlob(new Blob([files[0].data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), files[0].name)
+    else downloadBlob(new Blob([zipFiles(files)]), "proposta-documentos.zip")
+  }
+
+  async function exportZip() {
+    exportDocx(true)
+  }
+
   async function exportPdfFile(scope: "documento" | "proposta") {
     const source = currentSections()
     const docs = scope === "documento" && activeDocument
@@ -243,7 +264,13 @@ export function ProposalEditor({ id }: { id: string }) {
           <ContextChatDrawer
             scope="proposal"
             id={remote.id}
+            documentId={activeDocument?.id}
             canInsert={canEdit}
+            onProposalUpdated={async () => {
+              const body = await fetchProposal(remote.id)
+              setRemote(body.proposal)
+              setDirty(false)
+            }}
             onInsert={(text) => {
               const activeId = activeDocument?.id ?? active
               const current = sections[activeId] ?? "<p></p>"
@@ -307,6 +334,12 @@ export function ProposalEditor({ id }: { id: string }) {
               <div className="absolute right-0 z-20 mt-1 min-w-56 rounded-md border bg-white py-1 shadow-md">
                 <button type="button" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { exportPdf("documento"); setPdfMenu(false) }}>
                   Descarregar PDF do documento
+                </button>
+                <button type="button" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { exportDocx(false); setPdfMenu(false) }}>
+                  Descarregar Word do documento
+                </button>
+                <button type="button" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { void exportZip(); setPdfMenu(false) }}>
+                  Descarregar ZIP de todos os documentos
                 </button>
               </div>
             ) : null}
@@ -406,6 +439,9 @@ export function ProposalEditor({ id }: { id: string }) {
                     setDirty(true)
                   }}>Mudar o nome</button>
                   <button type="button" className="text-xs underline" onClick={() => {
+                    window.dispatchEvent(new CustomEvent("portico-fill-document", { detail: { documentId: document.id } }))
+                  }}>Preencher com perguntas</button>
+                  <button type="button" className="text-xs underline" onClick={() => {
                     const index = documents.findIndex((item) => item.id === document.id)
                     const nextDocs = documents.filter((item) => item.id !== document.id)
                     const nextSections = { ...(buffer ?? sections) }
@@ -503,6 +539,7 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
 
         <aside className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
+          <ProposalNotes proposalId={proposalId} documentId={activeDocument?.id ?? ""} canEdit={canEdit} />
           <ProposalTools
             proposalId={proposalId}
             canEdit={canEdit}
@@ -561,6 +598,71 @@ export function ProposalEditor({ id }: { id: string }) {
         </aside>
       </div>
     </div>
+  )
+}
+
+function ProposalNotes({ proposalId, documentId, canEdit }: { proposalId: string; documentId: string; canEdit: boolean }) {
+  const [body, setBody] = useState("")
+  const [documentNote, setDocumentNote] = useState("")
+  const [documentNotes, setDocumentNotes] = useState<Record<string, string>>({})
+  const [status, setStatus] = useState("")
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    const token = window.localStorage.getItem("portico.apiToken")
+    fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ""}/api/v1/proposals/${proposalId}/notes`, {
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    })
+      .then((response) => response.json())
+      .then((payload: { notes?: { body?: string; documentNotes?: Record<string, string> } }) => {
+        setBody(payload.notes?.body ?? "")
+        setDocumentNotes(payload.notes?.documentNotes ?? {})
+        setLoaded(true)
+      })
+      .catch(() => setLoaded(true))
+  }, [proposalId])
+
+  useEffect(() => {
+    setDocumentNote(documentNotes[documentId] ?? "")
+  }, [documentId, documentNotes])
+
+  useEffect(() => {
+    if (!canEdit || !loaded) return
+    const handle = window.setTimeout(() => {
+      const token = window.localStorage.getItem("portico.apiToken")
+      const nextNotes = { ...documentNotes, [documentId]: documentNote }
+      fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ""}/api/v1/proposals/${proposalId}/notes`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ body, documentNotes: nextNotes }),
+      })
+        .then((response) => {
+          if (response.ok) setStatus("Notas guardadas")
+        })
+        .catch(() => setStatus("Não foi possível guardar as notas."))
+    }, 600)
+    return () => window.clearTimeout(handle)
+  }, [body, documentNote, documentId, documentNotes, proposalId, canEdit, loaded])
+
+  return (
+    <section className="rounded-xl border bg-card p-3">
+      <h2 className="text-sm font-medium">Notas</h2>
+      <textarea
+        value={body}
+        disabled={!canEdit}
+        onChange={(event) => setBody(event.target.value)}
+        placeholder="Notas desta proposta"
+        className="mt-2 min-h-20 w-full rounded-md border px-2 py-1 text-sm"
+      />
+      <textarea
+        value={documentNote}
+        disabled={!canEdit}
+        onChange={(event) => setDocumentNote(event.target.value)}
+        placeholder="Notas deste documento"
+        className="mt-2 min-h-16 w-full rounded-md border px-2 py-1 text-sm"
+      />
+      {status ? <p className="mt-1 text-xs text-muted-foreground">{status}</p> : null}
+    </section>
   )
 }
 

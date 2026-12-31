@@ -99,7 +99,13 @@ export async function downloadProposalPdf(input: ProposalPdfInput, filename: str
     doc.setTextColor(...headingColor)
     doc.setFont("times", "bold")
     doc.setFontSize(13)
-    const heading = `${index + 1}. ${document.title}`
+    if (index > 0) {
+      doc.addPage()
+      cursor.page += 1
+      cursor.y = layout.headerFooter ? margin + 10 : margin
+      header()
+    }
+    const heading = document.title
     const headingLines = doc.splitTextToSize(heading, contentWidth) as string[]
     doc.text(headingLines, margin, cursor.y)
     cursor.y += headingLines.length * 6 + 2

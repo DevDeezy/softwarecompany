@@ -146,6 +146,81 @@ export function registerProposalWorkspaceRoutes(app: FastifyInstance) {
     }
   });
 
+  app.get("/api/v1/proposals/:id/notes", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    if (denyProposals(user, reply, false)) return;
+    const { id } = request.params as { id: string };
+    if (!(await ownedProposal(id, user.companyId))) return reply.code(404).send({ error: "not_found" });
+    const row = await pool.query<{ body: string; documentNotes: Record<string, string>; updatedAt: string }>(
+      `SELECT body, document_notes AS "documentNotes", updated_at AS "updatedAt" FROM proposal_notes WHERE proposal_id = $1`,
+      [id],
+    );
+    return { notes: row.rows[0] ?? { body: "", documentNotes: {}, updatedAt: null } };
+  });
+
+  app.put("/api/v1/proposals/:id/notes", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    if (denyProposals(user, reply, true)) return;
+    const { id } = request.params as { id: string };
+    if (!(await ownedProposal(id, user.companyId))) return reply.code(404).send({ error: "not_found" });
+    const parsed = z.object({
+      body: z.string().max(20_000),
+      documentNotes: z.record(z.string().min(1).max(80), z.string().max(8_000)).optional(),
+    }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Notas inválidas." });
+    const saved = await pool.query(
+      `INSERT INTO proposal_notes (proposal_id, body, document_notes, updated_at)
+       VALUES ($1, $2, $3::jsonb, now())
+       ON CONFLICT (proposal_id) DO UPDATE SET body = EXCLUDED.body, document_notes = EXCLUDED.document_notes, updated_at = now()
+       RETURNING body, document_notes AS "documentNotes", updated_at AS "updatedAt"`,
+      [id, parsed.data.body, JSON.stringify(parsed.data.documentNotes ?? {})],
+    );
+    return { notes: saved.rows[0] };
+  });
+
+  app.post("/api/v1/proposals/:id/fill-interview", { preHandler: requireUser }, async (request, reply) => {
+    const user = request.authUser!;
+    if (denyProposals(user, reply, true)) return;
+    const { id } = request.params as { id: string };
+    if (!(await ownedProposal(id, user.companyId))) return reply.code(404).send({ error: "not_found" });
+    const parsed = z.object({
+      action: z.enum(["start", "answer", "skip", "stop", "resume"]),
+      documentId: z.string().trim().min(1).max(80),
+      answer: z.string().trim().max(4_000).optional(),
+      saveToNotes: z.boolean().optional(),
+    }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Pedido de preenchimento inválido." });
+    try {
+      const { runFillInterview } = await import("./proposal-fill.js");
+      const result = await runFillInterview({
+        companyId: user.companyId,
+        proposalId: id,
+        authorId: user.id,
+        documentId: parsed.data.documentId,
+        action: parsed.data.action,
+        answer: parsed.data.answer,
+        saveToNotes: parsed.data.saveToNotes,
+      });
+      if (result.status !== 200) return reply.code(result.status).send(result.body);
+      if (parsed.data.action === "answer" && parsed.data.answer) {
+        await pool.query(
+          `INSERT INTO assistant_messages (company_id, scope_type, scope_id, role, content)
+           VALUES ($1, 'proposal', $2, 'user', $3)`,
+          [user.companyId, id, parsed.data.answer],
+        );
+      }
+      await pool.query(
+        `INSERT INTO assistant_messages (company_id, scope_type, scope_id, role, content, metadata)
+         VALUES ($1, 'proposal', $2, 'assistant', $3, $4::jsonb)`,
+        [user.companyId, id, result.body.message, JSON.stringify({ kind: "fill_interview", ...result.body.session, suggestions: result.body.suggestions ?? result.body.session.suggestions })],
+      );
+      return result.body;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível continuar o preenchimento.";
+      return reply.code(502).send({ error: "provider", message });
+    }
+  });
+
   app.patch("/api/v1/proposals/:id/checklist", { preHandler: requireUser }, async (request, reply) => {
     const user = request.authUser!;
     if (denyProposals(user, reply, true)) return;

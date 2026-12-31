@@ -9,6 +9,7 @@ import {
 } from "./ai-assistant.js";
 import { parseModelJson, sanitizeProposalHtml } from "./proposal-html.js";
 import { vaultValidity, VAULT_TYPE_LABEL, VAULT_VALIDITY_LABEL, isVaultType } from "./vault-status.js";
+import { documentHasBody, separateEmbeddedDocuments } from "./proposal-documents.js";
 
 export const STANDARD_SECTIONS = [
   { id: "identificacao", title: "Identificação do concorrente" },
@@ -94,9 +95,22 @@ export async function assembleGenerationContext(companyId: string, proposalId: s
     `Documentos do Cofre:\n${vaultText}`,
     `Contratos ganhos pelo NIPC ${nipc || "por indicar"}:\n${experience}`,
     `Documentos atuais da proposta:\n${sectionSummary || "A proposta ainda não tem documentos preenchidos."}`,
+    `Notas da proposta:\n${await loadProposalNotes(proposalId)}`,
     instructions?.trim() ? `Instruções do utilizador:\n${instructions.trim()}` : "",
   ].filter(Boolean).join("\n\n");
   return { context: clip(context, 70_000), sections, documents };
+}
+
+async function loadProposalNotes(proposalId: string) {
+  try {
+    const row = await pool.query<{ body: string }>(
+      `SELECT body FROM proposal_notes WHERE proposal_id = $1`,
+      [proposalId],
+    );
+    return row.rows[0]?.body?.trim() || "Sem notas.";
+  } catch {
+    return "Sem notas.";
+  }
 }
 
 const STANDARD_TITLES = new Map(STANDARD_SECTIONS.map((section) => [section.id, section.title]));
@@ -181,48 +195,50 @@ export async function generateProposalContent(
       ? documents.filter((document) => document.id === request.sectionKey)
       : [{ id: `custom-${crypto.randomUUID()}`, title: request.title?.trim() || "" }];
 
-  const prompt = [
-    "Redige documentos de uma proposta de construção em português europeu, com linguagem de contratação pública.",
-    "Devolve apenas JSON válido com a forma {\"title\": string, \"sections\": { \"chave\": \"html\" }}.",
-    "O HTML só pode usar h1, h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong.",
-    "Usa apenas factos presentes no contexto. Quando faltar um preço, prazo, certificação, meio ou obra da empresa, escreve [A PREENCHER: ...].",
-    "Não inventes contratos, valores, nem habilitações.",
-    request.mode === "all"
-      ? `Preenche todos estes documentos: ${target.map((document) => `${document.id} (${document.title})`).join(", ")}.`
-      : request.mode === "section"
-        ? `Preenche apenas o documento ${target[0].id} (${target[0].title}).`
-        : `Cria um documento novo. ${target[0].title ? `Título pedido: ${target[0].title}.` : "Sugere um título adequado."} Usa a chave ${target[0].id}.`,
-    request.instructions?.trim() ? `Instruções adicionais: ${request.instructions.trim()}` : "",
-  ].filter(Boolean).join("\n");
-
-  const raw = await complete(
-    config,
-    `${prompt}\n\nContexto:\n${assembled.context}`,
-    [{ role: "user", content: "Gera o JSON pedido." }],
-    fetch,
-    process.env,
-    { json: true, maxTokens: 8_000 },
-  );
-  const parsed = parseModelJson(raw);
-  const generated = parsed.sections && typeof parsed.sections === "object" ? parsed.sections as Record<string, unknown> : {};
   const next = { ...assembled.sections };
-  if (request.mode === "new_document") {
-    const title = (typeof parsed.title === "string" && parsed.title.trim()) || target[0].title || "Documento";
-    const html = typeof generated[target[0].id] === "string"
-      ? generated[target[0].id] as string
+  const jobs = request.mode === "all" ? target : [target[0]];
+  for (const document of jobs) {
+    const prompt = [
+      "Redige documentos de uma proposta de construção em português europeu, com linguagem de contratação pública.",
+      "Devolve apenas JSON válido com a forma {\"title\": string, \"sections\": { \"chave\": \"html\" }}.",
+      "O HTML só pode usar h1, h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong.",
+      "Usa apenas factos presentes no contexto. Quando faltar um preço, prazo, certificação, meio ou obra da empresa, escreve [A PREENCHER: ...].",
+      "Não inventes contratos, valores, nem habilitações.",
+      "Cada documento é um ficheiro independente. O HTML de um documento não pode incluir o título, o número nem o texto de outro documento.",
+      request.mode === "new_document"
+        ? `Cria um documento novo. ${document.title ? `Título pedido: ${document.title}.` : "Sugere um título adequado."} Usa a chave ${document.id}.`
+        : `Preenche apenas o documento ${document.id} (${document.title}). Não menciones os outros documentos.`,
+      request.instructions?.trim() ? `Instruções adicionais: ${request.instructions.trim()}` : "",
+    ].filter(Boolean).join("\n");
+    const raw = await complete(
+      config,
+      `${prompt}\n\nContexto:\n${assembled.context}`,
+      [{ role: "user", content: "Gera o JSON pedido." }],
+      fetch,
+      process.env,
+      { json: true, maxTokens: 8_000 },
+    );
+    const parsed = parseModelJson(raw);
+    const generated = parsed.sections && typeof parsed.sections === "object" ? parsed.sections as Record<string, unknown> : {};
+    const html = typeof generated[document.id] === "string"
+      ? generated[document.id] as string
       : typeof parsed.html === "string"
         ? parsed.html
         : "";
-    if (!html.trim()) throw new Error("O modelo não devolveu o documento novo.");
-    next[target[0].id] = sanitizeProposalHtml(html);
-    next[META_KEY] = writeMeta(assembled.sections, target[0].id, title);
-  } else {
+    if (!html.trim()) throw new Error(`O modelo não devolveu o documento ${document.title || "novo"}.`);
+    next[document.id] = sanitizeProposalHtml(html);
+    if (request.mode === "new_document") {
+      const title = (typeof parsed.title === "string" && parsed.title.trim()) || document.title || "Documento";
+      next[META_KEY] = writeMeta(assembled.sections, document.id, title);
+    }
+  }
+  if (request.mode !== "new_document") {
+    const separated = separateEmbeddedDocuments(next, listSectionTitles(next));
+    Object.assign(next, separated.sections);
     for (const document of target) {
-      const html = generated[document.id];
-      if (typeof html !== "string" || !html.trim()) {
-        throw new Error(`O modelo não devolveu o documento ${document.title}.`);
+      if (!documentHasBody(next[document.id] ?? "")) {
+        throw new Error(`O documento ${document.title} ficou sem texto.`);
       }
-      next[document.id] = sanitizeProposalHtml(html);
     }
   }
 

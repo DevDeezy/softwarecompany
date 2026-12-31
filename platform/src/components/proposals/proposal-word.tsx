@@ -685,8 +685,9 @@ export function ProposalWord({
                   <p className="py-10 text-center text-sm text-neutral-500">Não há documentos nesta proposta. Adicione um documento na lista à esquerda.</p>
                 ) : visible.map((document, index) => (
                   <section key={document.id} className="mb-5">
+                    {scope === "proposta" && index > 0 ? <div data-page-break="true" className="h-0" /> : null}
                     <button type="button" className="mb-2 text-left font-serif text-lg font-semibold" onClick={() => onActive(document.id)}>
-                      {documents.findIndex((item) => item.id === document.id) + 1}. {document.title}
+                      {scope === "proposta" ? document.title : document.title}
                     </button>
                     <div
                       ref={(node) => {

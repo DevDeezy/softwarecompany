@@ -12,10 +12,12 @@ type RequiredDocument = { title: string; purpose?: string }
 type AttachItem = { title: string; vaultName?: string | null }
 
 type ChatAction = {
-  kind?: "offer_create" | "proposal_created"
+  kind?: "offer_create" | "proposal_created" | "fill_interview"
   proposalId?: string
   documents?: RequiredDocument[]
   attach?: AttachItem[]
+  status?: "asking" | "stopped" | "done"
+  suggestions?: string[]
 }
 
 type ChatMessage = {
@@ -70,6 +72,8 @@ export function ContextChatDrawer({
   onInsert,
   layout = "overlay",
   onCollapse,
+  documentId,
+  onProposalUpdated,
 }: {
   scope: "tender" | "proposal" | "contract"
   id: string
@@ -77,6 +81,8 @@ export function ContextChatDrawer({
   onInsert?: (text: string) => void
   layout?: "overlay" | "docked"
   onCollapse?: () => void
+  documentId?: string
+  onProposalUpdated?: () => Promise<void> | void
 }) {
   const [open, setOpen] = useState(layout === "docked")
   const [state, setState] = useState<ChatState | null>(null)
@@ -86,6 +92,8 @@ export function ContextChatDrawer({
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const [needsChoice, setNeedsChoice] = useState(false)
+  const [fillSuggestions, setFillSuggestions] = useState<string[]>([])
+  const [saveAnswers, setSaveAnswers] = useState(true)
   const [error, setError] = useState("")
   const fileRef = useRef<HTMLInputElement>(null)
   const base = scope === "tender"
@@ -104,9 +112,47 @@ export function ContextChatDrawer({
     reload().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Não foi possível abrir o assistente."))
   }, [open, base, layout])
 
+  async function fill(action: "start" | "answer" | "skip" | "stop" | "resume", answer?: string) {
+    if (scope !== "proposal" || !documentId) return
+    setPending(true)
+    setError("")
+    try {
+      const result = await chatRequest<{ suggestions?: string[] }>(`/api/v1/proposals/${encodeURIComponent(id)}/fill-interview`, {
+        method: "POST",
+        body: JSON.stringify({ action, documentId, answer, saveToNotes: saveAnswers }),
+      })
+      setFillSuggestions(result.suggestions ?? [])
+      setDraft("")
+      await reload()
+      await onProposalUpdated?.()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Não foi possível continuar o preenchimento.")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  useEffect(() => {
+    function onFill(event: Event) {
+      const detail = (event as CustomEvent<{ documentId?: string }>).detail
+      if (scope === "proposal" && detail?.documentId) void fill("start")
+    }
+    window.addEventListener("portico-fill-document", onFill)
+    return () => window.removeEventListener("portico-fill-document", onFill)
+  })
+
   async function send(message: string) {
     const text = message.trim()
     if (!text || pending) return
+    if (scope === "proposal" && /preencher com perguntas/i.test(text)) {
+      await fill("start")
+      return
+    }
+    const last = [...(state?.messages ?? [])].reverse().find((item) => item.role === "assistant")
+    if (scope === "proposal" && last?.metadata?.kind === "fill_interview" && last.metadata.status === "asking") {
+      await fill("answer", text)
+      return
+    }
     setPending(true)
     setCreating(/\b(cria|criar|create|gera|gerar)\b/i.test(text))
     setError("")
@@ -276,6 +322,18 @@ export function ContextChatDrawer({
                 </ul>
               </section>
 
+              {scope === "proposal" ? (
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("start")}>Preencher com perguntas</button>
+                  <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("skip")}>Saltar</button>
+                  <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("stop")}>Parar</button>
+                  <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("resume")}>Retomar</button>
+                  <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={saveAnswers} onChange={(event) => setSaveAnswers(event.target.checked)} /> Guardar respostas nas notas</label>
+                  {fillSuggestions.map((suggestion) => (
+                    <button key={suggestion} type="button" className="rounded-full bg-[#eff6ff] px-2 py-1 text-xs" onClick={() => void fill("answer", suggestion)}>{suggestion}</button>
+                  ))}
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-1">
                 {prompts.map((prompt) => (
                   <button

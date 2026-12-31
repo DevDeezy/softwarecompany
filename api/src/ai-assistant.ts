@@ -386,12 +386,28 @@ export async function assembleProposalContext(companyId: string, proposalId: str
     company,
     `Secções atuais da proposta:\n${sectionText || "Sem texto."}`,
     `Documentos do Cofre anexados:\n${vaultText}`,
+    `Notas da proposta:\n${await proposalNotes(row.id)}`,
     `Lista de verificação:\n${checklist}`,
     sourceDocumentsBlock(await loadSourceDocumentTexts("tender", row.tenderId), "Documento da fonte do concurso"),
     documentsBlock(tenderDocs, "Documentos carregados no concurso"),
     documentsBlock(proposalDocs, "Documentos carregados na proposta"),
   ];
   return { proposalId: row.id, tenderId: row.tenderId, context: clip(blocks.filter(Boolean).join("\n\n"), CONTEXT_CHAR_LIMIT) };
+}
+
+async function proposalNotes(proposalId: string) {
+  try {
+    const row = await pool.query<{ body: string; documentNotes: Record<string, string> }>(
+      `SELECT body, document_notes AS "documentNotes" FROM proposal_notes WHERE proposal_id = $1`,
+      [proposalId],
+    );
+    const notes = row.rows[0];
+    if (!notes) return "Sem notas.";
+    const extra = Object.entries(notes.documentNotes ?? {}).map(([id, text]) => `${id}: ${text}`).join("\n");
+    return [notes.body, extra].filter(Boolean).join("\n") || "Sem notas.";
+  } catch {
+    return "Sem notas.";
+  }
 }
 
 async function loadTender(id: string) {

@@ -43,7 +43,8 @@ export function ProposalPagedSheets({
 
   useLayoutEffect(() => {
     const blocks = sections.flatMap((section, index) => [
-      { type: "h2" as const, align: "left" as const, html: `${index + 1}. ${section.title}`, items: [] },
+      ...(index > 0 ? [{ type: "hr" as const, align: "left" as const, html: "page", items: [] }] : []),
+      { type: "h2" as const, align: "left" as const, html: section.title, items: [] },
       ...htmlToBlocks(section.html),
     ])
     const host = measureRef.current
@@ -194,6 +195,13 @@ export function syncEditPageBreaks(root: HTMLElement, pageHeight: number, gapPx 
   for (const block of blocks) {
     let box = unscaledBox(root, block)
     const limit = pageOrigin + pageHeight - marginPx
+    if (block.dataset.pageBreak === "true" && box.top > pageOrigin + 8) {
+      const spacer = Math.max(gapPx, pageOrigin + pageHeight - box.top + gapPx + marginPx)
+      insertBreak(block, spacer, page + 1, marginMm)
+      page += 1
+      pageOrigin += pageHeight + gapPx
+      box = unscaledBox(root, block)
+    }
     if (box.top > pageOrigin + 8 && box.bottom > limit) {
       const spacer = Math.max(gapPx, pageOrigin + pageHeight - box.top + gapPx + marginPx)
       insertBreak(block, spacer, page + 1, marginMm)

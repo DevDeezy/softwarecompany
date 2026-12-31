@@ -455,7 +455,14 @@ async function loadProposal(id: string, companyId: string) {
     [id, companyId],
   );
   if (!proposal.rows[0]) return null;
-  const versions = await pool.query(
+  const versions = await pool.query<{
+    id: string;
+    versionNumber: number;
+    note: string | null;
+    sections: Record<string, string>;
+    createdAt: string;
+    author: string | null;
+  }>(
     `SELECT v.id, v.version_number AS "versionNumber", v.note, v.sections, v.created_at AS "createdAt",
             u.name AS author
        FROM proposal_versions v
@@ -464,6 +471,16 @@ async function loadProposal(id: string, companyId: string) {
       ORDER BY v.version_number`,
     [id],
   );
+  const latest = versions.rows[versions.rows.length - 1];
+  if (latest) {
+    const { listSectionTitles } = await import("./proposal-generate.js");
+    const { separateEmbeddedDocuments } = await import("./proposal-documents.js");
+    const repaired = separateEmbeddedDocuments(latest.sections ?? {}, listSectionTitles(latest.sections ?? {}));
+    if (repaired.changed) {
+      latest.sections = repaired.sections;
+      await pool.query(`UPDATE proposal_versions SET sections = $2::jsonb WHERE id = $1`, [latest.id, JSON.stringify(repaired.sections)]);
+    }
+  }
   const checklistRow = await pool.query<{ checklist: unknown }>(
     `SELECT checklist FROM proposals WHERE id = $1`,
     [id],
