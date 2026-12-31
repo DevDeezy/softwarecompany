@@ -74,6 +74,9 @@ export function ContextChatDrawer({
   onCollapse,
   documentId,
   onProposalUpdated,
+  open: openProp,
+  onOpenChange,
+  fillRequest,
 }: {
   scope: "tender" | "proposal" | "contract"
   id: string
@@ -83,8 +86,17 @@ export function ContextChatDrawer({
   onCollapse?: () => void
   documentId?: string
   onProposalUpdated?: () => Promise<void> | void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  fillRequest?: { documentId: string; nonce: number } | null
 }) {
-  const [open, setOpen] = useState(layout === "docked")
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(layout === "docked")
+  const open = openProp ?? uncontrolledOpen
+  function setOpen(next: boolean) {
+    setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
+  const [fillDocumentId, setFillDocumentId] = useState(documentId)
   const [state, setState] = useState<ChatState | null>(null)
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState(false)
@@ -96,6 +108,10 @@ export function ContextChatDrawer({
   const [saveAnswers, setSaveAnswers] = useState(true)
   const [error, setError] = useState("")
   const fileRef = useRef<HTMLInputElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const stickToBottom = useRef(true)
+  const [optimistic, setOptimistic] = useState<{ id: string; content: string; createdAt: string; failed?: boolean }[]>([])
+  const [thinking, setThinking] = useState<string | null>(null)
   const base = scope === "tender"
     ? `/api/v1/tenders/${encodeURIComponent(id)}/chat`
     : scope === "contract"
@@ -112,60 +128,98 @@ export function ContextChatDrawer({
     reload().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Não foi possível abrir o assistente."))
   }, [open, base, layout])
 
-  async function fill(action: "start" | "answer" | "skip" | "stop" | "resume", answer?: string) {
-    if (scope !== "proposal" || !documentId) return
+  useEffect(() => {
+    scrollToLatest()
+  }, [state?.messages.length, optimistic.length, thinking])
+
+  function rememberBottom() {
+    const node = scrollerRef.current
+    if (!node) return
+    stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 56
+  }
+
+  function scrollToLatest() {
+    if (!stickToBottom.current) return
+    const node = scrollerRef.current
+    if (node) node.scrollTop = node.scrollHeight
+  }
+
+  function pushOptimistic(content: string) {
+    const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    stickToBottom.current = true
+    setOptimistic((current) => [...current, { id, content, createdAt: new Date().toISOString() }])
+    return id
+  }
+
+  async function fill(action: "start" | "answer" | "skip" | "stop" | "resume", answer?: string, targetId = fillDocumentId ?? documentId) {
+    if (scope !== "proposal" || !targetId) return
+    setFillDocumentId(targetId)
+    setOpen(true)
+    const localId = action === "answer" && answer ? pushOptimistic(answer) : null
+    if (action === "answer") setDraft("")
     setPending(true)
+    setThinking("A preencher o documento…")
     setError("")
     try {
       const result = await chatRequest<{ suggestions?: string[] }>(`/api/v1/proposals/${encodeURIComponent(id)}/fill-interview`, {
         method: "POST",
-        body: JSON.stringify({ action, documentId, answer, saveToNotes: saveAnswers }),
+        body: JSON.stringify({ action, documentId: targetId, answer, saveToNotes: saveAnswers }),
       })
       setFillSuggestions(result.suggestions ?? [])
       setDraft("")
       await reload()
+      setOptimistic((current) => current.filter((item) => item.id !== localId))
       await onProposalUpdated?.()
     } catch (caught) {
+      if (localId) setOptimistic((current) => current.map((item) => item.id === localId ? { ...item, failed: true } : item))
       setError(caught instanceof Error ? caught.message : "Não foi possível continuar o preenchimento.")
     } finally {
       setPending(false)
+      setThinking(null)
     }
   }
 
   useEffect(() => {
-    function onFill(event: Event) {
-      const detail = (event as CustomEvent<{ documentId?: string }>).detail
-      if (scope === "proposal" && detail?.documentId) void fill("start")
-    }
-    window.addEventListener("portico-fill-document", onFill)
-    return () => window.removeEventListener("portico-fill-document", onFill)
-  })
+    if (!fillRequest?.documentId) return
+    setOpen(true)
+    void fill("start", undefined, fillRequest.documentId)
+  }, [fillRequest?.nonce])
 
   async function send(message: string) {
     const text = message.trim()
     if (!text || pending) return
+    setPending(true)
     if (scope === "proposal" && /preencher com perguntas/i.test(text)) {
+      setDraft("")
       await fill("start")
+      setPending(false)
       return
     }
     const last = [...(state?.messages ?? [])].reverse().find((item) => item.role === "assistant")
     if (scope === "proposal" && last?.metadata?.kind === "fill_interview" && last.metadata.status === "asking") {
       await fill("answer", text)
+      setPending(false)
       return
     }
+    const localId = pushOptimistic(text)
+    setDraft("")
+    const creatingNow = /\b(cria|criar|create|gera|gerar)\b/i.test(text)
     setPending(true)
-    setCreating(/\b(cria|criar|create|gera|gerar)\b/i.test(text))
+    setCreating(creatingNow)
+    setThinking(creatingNow ? "A criar os documentos…" : "A pensar…")
     setError("")
     try {
       await chatRequest(base, { method: "POST", body: JSON.stringify({ message: text }) })
-      setDraft("")
       await reload()
+      setOptimistic((current) => current.filter((item) => item.id !== localId))
     } catch (caught) {
+      setOptimistic((current) => current.map((item) => item.id === localId ? { ...item, failed: true } : item))
       setError(caught instanceof Error ? caught.message : "O assistente não respondeu.")
       await reload().catch(() => undefined)
     } finally {
       setPending(false)
       setCreating(false)
+      setThinking(null)
     }
   }
 
@@ -261,7 +315,11 @@ export function ContextChatDrawer({
               </div>
             </header>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3">
+            <div
+              ref={scrollerRef}
+              onScroll={rememberBottom}
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3"
+            >
               {state && !state.configured ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   {state.setupMessage || "Configure GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY ou OLLAMA_BASE_URL no .env da API."}
@@ -416,9 +474,44 @@ export function ContextChatDrawer({
                     </div>
                   </li>
                 ))}
+                {optimistic.map((message) => (
+                  <li key={message.id} className="flex flex-row-reverse gap-2">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#2563eb] text-[11px] font-semibold text-white">Eu</span>
+                    <div className="max-w-[85%] rounded-2xl bg-[#2563eb] px-3 py-2 text-sm text-white">
+                      <MessageBody text={message.content} />
+                      <p className="mt-1 text-[10px] text-white/70">{formatTime(message.createdAt)}</p>
+                      {message.failed ? (
+                        <div className="mt-1 text-xs text-white">
+                          <p>Não foi enviada.</p>
+                          <button type="button" className="underline" onClick={() => {
+                            setOptimistic((current) => current.filter((item) => item.id !== message.id))
+                            void send(message.content)
+                          }}>Tentar novamente</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
               </ol>
-              {pending || creating ? <p className="text-sm text-muted-foreground">{creating ? "A criar os documentos…" : "A consultar o modelo…"}</p> : null}
-              {error ? <p className="text-sm text-destructive">{error}</p> : null}
+              {thinking ? (
+                <div className="flex gap-2" aria-live="polite">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"><Bot className="size-4" /></span>
+                  <div className="rounded-2xl bg-[#f8fafc] px-3 py-2 text-sm text-[#0f172a]">
+                    <span className="assistant-typing" aria-hidden="true"><i /><i /><i /></span>
+                    <style>{`
+                      .assistant-typing{display:inline-flex;align-items:center;gap:4px;height:14px;vertical-align:middle}
+                      .assistant-typing i{display:inline-block;width:6px;height:6px;border-radius:999px;background:#2563eb;animation:assistant-bounce 1s infinite ease-in-out}
+                      .assistant-typing i:nth-child(2){animation-delay:.15s}
+                      .assistant-typing i:nth-child(3){animation-delay:.3s}
+                      @keyframes assistant-bounce{0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-4px);opacity:1}}
+                      @media (prefers-reduced-motion:reduce){.assistant-typing i{animation:assistant-pulse 1.2s infinite ease-in-out}}
+                      @keyframes assistant-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+                    `}</style>
+                    <span className="ml-2 text-xs text-[#64748b]">{thinking}</span>
+                  </div>
+                </div>
+              ) : null}
+              {error && optimistic.every((item) => !item.failed) ? <p className="text-sm text-destructive">{error}</p> : null}
             </div>
 
             <form

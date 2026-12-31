@@ -11,6 +11,7 @@ import { ProposalAiGenerate } from "@/components/proposals/proposal-ai-generate"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { BackLink } from "@/components/shell/back-link"
 import { FieldSelect } from "@/components/field-select"
+import { MessageCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formatDateTime } from "@/lib/format"
@@ -60,6 +61,8 @@ export function ProposalEditor({ id }: { id: string }) {
   const [alvaraOpen, setAlvaraOpen] = useState(false)
   const [pdfMenu, setPdfMenu] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [fillRequest, setFillRequest] = useState<{ documentId: string; nonce: number } | null>(null)
   const [checklist, setChecklist] = useState<{ id: string; label: string; done: boolean; custom: boolean }[]>([])
   const [attachments, setAttachments] = useState<{ id: string; name: string; typeLabel: string; validityLabel: string; expiresAt: string | null }[]>([])
   const [qualifications, setQualifications] = useState<{ subcategoryId: string; classe: number }[]>([])
@@ -156,6 +159,11 @@ export function ProposalEditor({ id }: { id: string }) {
   const cover = tender && tender.subcategoryId ? safeCover(tender, qualifications) : null
   const proposalId = remote.id
   const proposalTitle = formatProposalTitle(remote.title)
+  function startFill(documentId: string) {
+    setActive(documentId)
+    setAssistantOpen(true)
+    setFillRequest({ documentId, nonce: Date.now() })
+  }
   function currentSections() {
     const html = editorRef.current ? sanitizeHtml(editorRef.current.innerHTML) : sections[active] ?? ""
     const source = { ...(buffer ?? sections), [active]: html }
@@ -261,10 +269,22 @@ export function ProposalEditor({ id }: { id: string }) {
               setDirty(false)
             }}
           />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canEdit || !activeDocument}
+            onClick={() => activeDocument && startFill(activeDocument.id)}
+          >
+            <MessageCircle className="size-4" />
+            Preencher com IA (perguntas)
+          </Button>
           <ContextChatDrawer
             scope="proposal"
             id={remote.id}
             documentId={activeDocument?.id}
+            open={assistantOpen}
+            onOpenChange={setAssistantOpen}
+            fillRequest={fillRequest}
             canInsert={canEdit}
             onProposalUpdated={async () => {
               const body = await fetchProposal(remote.id)
@@ -429,7 +449,16 @@ export function ProposalEditor({ id }: { id: string }) {
                 <span className="min-w-0 truncate">{document.title}</span>
               </button>
               {canEdit && activeDocument?.id === document.id ? (
-                <div className="flex gap-1 px-2 py-1">
+                <div className="flex flex-col gap-1 px-1 py-1">
+                  <button
+                    type="button"
+                    className="inline-flex items-center justify-center gap-1 rounded-full border border-[#185abd] px-2 py-1 text-xs font-medium text-[#185abd]"
+                    onClick={() => startFill(document.id)}
+                  >
+                    <MessageCircle className="size-3.5" />
+                    Preencher com IA (perguntas)
+                  </button>
+                  <div className="flex gap-2 px-1">
                   <button type="button" className="text-xs underline" onClick={() => {
                     const title = window.prompt("Novo título", document.title)?.trim()
                     if (!title) return
@@ -438,9 +467,6 @@ export function ProposalEditor({ id }: { id: string }) {
                     setBuffer(writeLayout(writeDocuments({ ...(buffer ?? sections) }, nextDocs), layout))
                     setDirty(true)
                   }}>Mudar o nome</button>
-                  <button type="button" className="text-xs underline" onClick={() => {
-                    window.dispatchEvent(new CustomEvent("portico-fill-document", { detail: { documentId: document.id } }))
-                  }}>Preencher com perguntas</button>
                   <button type="button" className="text-xs underline" onClick={() => {
                     const index = documents.findIndex((item) => item.id === document.id)
                     const nextDocs = documents.filter((item) => item.id !== document.id)
@@ -451,6 +477,7 @@ export function ProposalEditor({ id }: { id: string }) {
                     setActive(nextDocs[index]?.id ?? nextDocs[index - 1]?.id ?? nextDocs[0]?.id ?? "")
                     setDirty(true)
                   }}>Remover</button>
+                  </div>
                 </div>
               ) : null}
             </div>

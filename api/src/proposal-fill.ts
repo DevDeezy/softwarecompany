@@ -114,6 +114,7 @@ export async function runFillInterview(input: {
       "Preencher com perguntas. Olha para este documento e diz o que falta.",
       "Devolve JSON: {\"question\": string, \"suggestions\": string[], \"missing\": string[], \"done\": boolean, \"summary\": string}.",
       "Faz UMA pergunta clara. Se não faltar nada, done=true e um resumo.",
+      "Se o documento estiver vazio ou só tiver o título, não o dês como concluído. Pergunta o que deve incluir, a periodicidade, o formato e os dados em falta.",
       `Documento: ${document.title}`,
       `HTML:\n${html.slice(0, 12_000)}`,
       `Notas:\n${notes}`,
@@ -125,6 +126,14 @@ export async function runFillInterview(input: {
     { json: true, maxTokens: 800 },
   );
   const parsed = parseModelJson(raw);
+  const plain = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const empty = plain.length < 40 || plain.toLowerCase() === document.title.toLowerCase();
+  if (empty && (parsed.done === true || typeof parsed.question !== "string" || !parsed.question.trim())) {
+    parsed.done = false;
+    parsed.question = `O documento «${document.title}» ainda está vazio. O que deve incluir, com que periodicidade e em que formato?`;
+    parsed.suggestions = ["Relatório após cada intervenção", "Relatório mensal", "Modelo pedido pela entidade"];
+    parsed.missing = ["conteúdo", "periodicidade", "formato"];
+  }
   const done = parsed.done === true || typeof parsed.question !== "string" || !parsed.question.trim();
   const session = await writeSession(input.proposalId, {
     documentId: document.id,
