@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { Bot, Paperclip, Send, Sparkles } from "lucide-react"
+import { Bot, Paperclip, Send, Sparkles, X } from "lucide-react"
+import { generateProposalAi } from "@/lib/remote-api"
 import { AssistantLauncherButton } from "@/components/assistant/assistant-launcher-button"
 import { Button } from "@/components/ui/button"
 import { ApiError, apiBaseUrl } from "@/lib/remote-api"
@@ -53,10 +54,11 @@ const TENDER_PROMPTS = [
 ]
 
 const PROPOSAL_PROMPTS = [
-  "O que falta na lista de verificação?",
-  "As certidões anexadas estão válidas?",
-  "Resume a proposta atual face ao concurso.",
-  "Que riscos vês no texto da proposta?",
+  "Criar um resumo da proposta",
+  "Gerar o documento de proposta",
+  "Sugerir melhorias no texto",
+  "Extrair os principais pontos",
+  "Preencher com IA (perguntas)",
 ]
 
 const CONTRACT_PROMPTS = [
@@ -77,6 +79,10 @@ export function ContextChatDrawer({
   open: openProp,
   onOpenChange,
   fillRequest,
+  documentTitle,
+  documentHtml,
+  checklist,
+  onGenerateDocument,
 }: {
   scope: "tender" | "proposal" | "contract"
   id: string
@@ -89,6 +95,10 @@ export function ContextChatDrawer({
   open?: boolean
   onOpenChange?: (open: boolean) => void
   fillRequest?: { documentId: string; nonce: number } | null
+  documentTitle?: string
+  documentHtml?: string
+  checklist?: { label: string; done: boolean }[]
+  onGenerateDocument?: () => Promise<void> | void
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(layout === "docked")
   const open = openProp ?? uncontrolledOpen
@@ -112,6 +122,7 @@ export function ContextChatDrawer({
   const stickToBottom = useRef(true)
   const [optimistic, setOptimistic] = useState<{ id: string; content: string; createdAt: string; failed?: boolean }[]>([])
   const [thinking, setThinking] = useState<string | null>(null)
+  const [tab, setTab] = useState<"chat" | "sugestoes">("chat")
   const base = scope === "tender"
     ? `/api/v1/tenders/${encodeURIComponent(id)}/chat`
     : scope === "contract"
@@ -184,6 +195,23 @@ export function ContextChatDrawer({
     setOpen(true)
     void fill("start", undefined, fillRequest.documentId)
   }, [fillRequest?.nonce])
+
+  async function generateActiveDocument() {
+    if (scope !== "proposal" || pending) return
+    setPending(true)
+    setThinking("A gerar o documento…")
+    setError("")
+    try {
+      await generateProposalAi(id, { mode: "section", sectionKey: documentId })
+      await onGenerateDocument?.()
+      await onProposalUpdated?.()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Não foi possível gerar o documento.")
+    } finally {
+      setPending(false)
+      setThinking(null)
+    }
+  }
 
   async function send(message: string) {
     const text = message.trim()
@@ -286,34 +314,22 @@ export function ContextChatDrawer({
               }
             }}
           >
-            <header className="flex items-start justify-between gap-3 border-b border-[#e2e8f0] px-4 py-3">
-              <div>
-                <h2 className="flex items-center gap-1.5 font-medium text-[#0f172a]">
-                  <Sparkles className="size-4 text-[#2563eb]" />
-                  Assistente IA
-                </h2>
-                {state?.configured ? (
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[#15803d]"><span className="size-1.5 rounded-full bg-[#15803d]" /> Online · {state.provider} · {state.model}</p>
-                ) : (
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700"><span className="size-1.5 rounded-full bg-amber-500" /> Sem modelo configurado</p>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    chatRequest(base, { method: "DELETE" })
-                      .then(reload)
-                      .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "Não foi possível limpar o histórico."))
-                  }}
-                >
-                  Limpar
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); onCollapse?.() }} aria-label="Fechar assistente">—</Button>
-              </div>
+            <header className="flex items-center justify-between gap-3 border-b border-[#e2e8f0] px-4 py-3">
+              <h2 className="flex items-center gap-1.5 font-medium text-[#0f172a]">
+                <Sparkles className="size-4 text-[#2563eb]" />
+                Assistente IA
+              </h2>
+              <button type="button" className="grid size-8 place-items-center rounded-md text-[#64748b] hover:bg-[#f1f5f9]" onClick={() => { setOpen(false); onCollapse?.() }} aria-label="Fechar assistente">
+                <X className="size-4" />
+              </button>
             </header>
+            <div className="flex gap-4 border-b border-[#e2e8f0] px-4">
+              <button type="button" className={tab === "chat" ? "border-b-2 border-[#2563eb] py-2 text-sm font-medium text-[#2563eb]" : "py-2 text-sm text-[#64748b]"} onClick={() => setTab("chat")}>Chat</button>
+              <button type="button" className={tab === "sugestoes" ? "border-b-2 border-[#2563eb] py-2 text-sm font-medium text-[#2563eb]" : "py-2 text-sm text-[#64748b]"} onClick={() => setTab("sugestoes")}>Sugestões</button>
+              <button type="button" className="ml-auto py-2 text-xs text-[#64748b] underline" onClick={() => {
+                chatRequest(base, { method: "DELETE" }).then(reload).catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "Não foi possível limpar o histórico."))
+              }}>Limpar</button>
+            </div>
 
             <div
               ref={scrollerRef}
@@ -326,8 +342,18 @@ export function ContextChatDrawer({
                 </p>
               ) : null}
 
+              {tab === "sugestoes" ? (
+                <SuggestionList
+                  scope={scope}
+                  checklist={checklist ?? []}
+                  documentTitle={documentTitle ?? "Documento"}
+                  documentHtml={documentHtml ?? ""}
+                  onAsk={(prompt) => { setTab("chat"); void send(prompt) }}
+                  onFill={() => { setTab("chat"); void fill("start") }}
+                />
+              ) : null}
               <section
-                className="rounded-lg border border-dashed px-3 py-3"
+                className="hidden"
                 onDragOver={(event) => event.preventDefault()}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -380,7 +406,7 @@ export function ContextChatDrawer({
                 </ul>
               </section>
 
-              {scope === "proposal" ? (
+              {tab === "chat" && scope === "proposal" && (state?.messages ?? []).length > 0 ? (
                 <div className="flex flex-wrap gap-1">
                   <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("start")}>Preencher com perguntas</button>
                   <button type="button" className="rounded-full border px-2 py-1 text-xs" onClick={() => void fill("skip")}>Saltar</button>
@@ -392,28 +418,43 @@ export function ContextChatDrawer({
                   ))}
                 </div>
               ) : null}
-              <div className="flex flex-wrap gap-1">
-                {prompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="rounded-full border px-2 py-1 text-left text-xs hover:bg-muted"
-                    onClick={() => send(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-
-              {(state?.messages ?? []).length === 0 ? (
-                <div className="flex gap-2">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"><Bot className="size-4" /></span>
-                  <p className="rounded-2xl bg-[#eff6ff] px-3 py-2 text-sm text-[#0f172a]">
-                    Olá. Posso resumir {scope === "tender" ? "este concurso" : scope === "contract" ? "este contrato" : "esta proposta"}, cruzar os documentos com os dados da empresa e assinalar o que falta confirmar.
+              {tab === "chat" && (state?.messages ?? []).length === 0 && optimistic.length === 0 ? (
+                <div className="flex flex-col items-center px-2 py-2 text-center">
+                  <RobotMark />
+                  <h3 className="mt-3 text-base font-semibold text-[#0f172a]">Como posso ajudar?</h3>
+                  <p className="mt-1 text-sm text-[#64748b]">
+                    {scope === "proposal"
+                      ? "Peça para criar, resumir, melhorar ou gerar conteúdos para a sua proposta."
+                      : scope === "contract"
+                        ? "Peça um resumo, uma comparação de preços ou os pontos principais deste contrato."
+                        : "Peça um resumo, os documentos pedidos ou se o alvará cobre este concurso."}
                   </p>
+                  <div className="mt-4 flex w-full flex-col items-start gap-2">
+                    {prompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1.5 text-left text-xs text-[#1d4ed8]"
+                        onClick={() => {
+                          if (prompt === "Gerar o documento de proposta") {
+                            void generateActiveDocument()
+                            return
+                          }
+                          if (prompt === "Preencher com IA (perguntas)") {
+                            void fill("start")
+                            return
+                          }
+                          void send(prompt)
+                        }}
+                      >
+                        <Sparkles className="size-3.5" />
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : null}
-              <ol className="flex flex-col gap-3">
+              <ol className={tab === "chat" ? "flex flex-col gap-3" : "hidden"}>
                 {(state?.messages ?? []).map((message) => (
                   <li key={message.id} className={message.role === "user" ? "flex flex-row-reverse gap-2" : "flex gap-2"}>
                     <span className={message.role === "user" ? "grid size-7 shrink-0 place-items-center rounded-full bg-[#2563eb] text-[11px] font-semibold text-white" : "grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"}>
@@ -493,7 +534,7 @@ export function ContextChatDrawer({
                   </li>
                 ))}
               </ol>
-              {thinking ? (
+              {tab === "chat" && thinking ? (
                 <div className="flex gap-2" aria-live="polite">
                   <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eff6ff] text-[#2563eb]"><Bot className="size-4" /></span>
                   <div className="rounded-2xl bg-[#f8fafc] px-3 py-2 text-sm text-[#0f172a]">
@@ -531,27 +572,32 @@ export function ContextChatDrawer({
                   ))}
                 </ul>
               ) : null}
-              <div className="flex items-center gap-2">
-                <button type="button" className="grid size-9 place-items-center rounded-full border border-[#e2e8f0]" aria-label="Anexar ficheiro" onClick={() => fileRef.current?.click()}>
+              {tab === "chat" && ((state?.messages ?? []).length > 0 || optimistic.length > 0) ? (
+                <div className="mb-2 flex flex-wrap gap-1">
+                  {prompts.map((prompt) => (
+                    <button key={prompt} type="button" className="rounded-full bg-[#eff6ff] px-2 py-1 text-[11px] text-[#1d4ed8]" onClick={() => {
+                      if (prompt === "Gerar o documento de proposta") { void generateActiveDocument(); return }
+                      if (prompt === "Preencher com IA (perguntas)") { void fill("start"); return }
+                      void send(prompt)
+                    }}>{prompt}</button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex items-center gap-2 rounded-xl border border-[#e2e8f0] px-2 py-1">
+                <button type="button" className="grid size-9 place-items-center rounded-md text-[#64748b]" aria-label="Anexar ficheiro" onClick={() => fileRef.current?.click()}>
                   <Paperclip className="size-4" />
                 </button>
                 <input
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder="Faça a sua pergunta..."
-                  className="h-10 min-w-0 flex-1 rounded-full border border-[#e2e8f0] px-3 text-sm outline-none focus:border-[#2563eb]"
+                  placeholder="Escreva o seu pedido..."
+                  className="h-10 min-w-0 flex-1 bg-transparent px-1 text-sm outline-none"
                 />
-                <button type="submit" disabled={pending || !draft.trim()} className="grid size-9 place-items-center rounded-full bg-[#2563eb] text-white disabled:opacity-50" aria-label="Enviar">
+                <button type="submit" disabled={pending || !draft.trim()} className="grid size-9 place-items-center rounded-md bg-[#2563eb] text-white disabled:opacity-50" aria-label="Enviar">
                   <Send className="size-4" />
                 </button>
               </div>
-              <p className="mt-2 text-[11px] text-[#64748b]">
-                {scope === "tender"
-                  ? "Pergunte sobre este concurso, peça análises, ou compare com outros."
-                  : scope === "contract"
-                    ? "Pergunte sobre este contrato, o preço adjudicado, ou as empresas envolvidas."
-                    : "Pergunte sobre esta proposta, peça análises, ou compare com o concurso."}
-              </p>
+              <p className="mt-2 text-center text-[11px] text-[#94a3b8]">✦ Powered by AI</p>
             </form>
           </aside>
   )
@@ -576,6 +622,67 @@ export function ContextChatDrawer({
         </div>
       ) : null}
     </>
+  )
+}
+
+function RobotMark() {
+  return (
+    <svg viewBox="0 0 96 96" className="size-20" aria-hidden="true">
+      <circle cx="48" cy="50" r="34" fill="#eff6ff" />
+      <rect x="24" y="30" width="48" height="40" rx="16" fill="#dbeafe" />
+      <rect x="30" y="36" width="36" height="28" rx="12" fill="#2563eb" />
+      <circle cx="40" cy="50" r="4" fill="#fff" />
+      <circle cx="56" cy="50" r="4" fill="#fff" />
+      <path d="M42 58h12" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <path d="M48 30V20" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="48" cy="17" r="4" fill="#60a5fa" />
+      <path d="M74 28l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#93c5fd" />
+      <path d="M18 40l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5z" fill="#bfdbfe" />
+    </svg>
+  )
+}
+
+function SuggestionList({
+  scope,
+  checklist,
+  documentTitle,
+  documentHtml,
+  onAsk,
+  onFill,
+}: {
+  scope: "tender" | "proposal" | "contract"
+  checklist: { label: string; done: boolean }[]
+  documentTitle: string
+  documentHtml: string
+  onAsk: (prompt: string) => void
+  onFill: () => void
+}) {
+  const placeholders = [...documentHtml.matchAll(/\[A PREENCHER:[^\]]*\]/gi)].map((match) => match[0])
+  const missing = checklist.filter((item) => !item.done)
+  const items = [
+    ...missing.map((item) => ({ title: item.label, action: "Pedir ajuda", prompt: `O que falta para cumprir: ${item.label}?` })),
+    ...placeholders.map((item) => ({ title: item, action: "Preencher", prompt: `Ajuda-me a preencher ${item} em ${documentTitle}.` })),
+  ]
+  if (scope === "proposal" && items.length === 0) {
+    items.push({ title: `Rever o texto de ${documentTitle}`, action: "Sugerir melhorias", prompt: "Sugerir melhorias no texto" })
+  }
+  if (items.length === 0) {
+    items.push({ title: "Pedir os pontos principais", action: "Perguntar", prompt: scope === "contract" ? "Resume este contrato." : "Resume o objeto e o prazo deste concurso." })
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {scope === "proposal" ? (
+        <button type="button" className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-left text-sm text-[#1d4ed8]" onClick={onFill}>
+          Preencher {documentTitle} com perguntas
+        </button>
+      ) : null}
+      {items.map((item) => (
+        <div key={item.title} className="rounded-lg border border-[#e2e8f0] px-3 py-2">
+          <p className="text-sm text-[#0f172a]">{item.title}</p>
+          <button type="button" className="mt-1 text-xs font-medium text-[#2563eb]" onClick={() => onAsk(item.prompt)}>{item.action}</button>
+        </div>
+      ))}
+    </div>
   )
 }
 

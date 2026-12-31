@@ -7,6 +7,7 @@ import { StatusPill, UpgradeNote } from "@/components/common"
 import { ProposalWord } from "@/components/proposals/proposal-word"
 import { ProposalTools } from "@/components/proposals/proposal-tools"
 import { ContextChatDrawer } from "@/components/assistant/context-chat-drawer"
+import { AssistantLauncherButton } from "@/components/assistant/assistant-launcher-button"
 import { ProposalAiGenerate } from "@/components/proposals/proposal-ai-generate"
 import { downloadDeadlineIcs } from "@/lib/calendar-ics"
 import { BackLink } from "@/components/shell/back-link"
@@ -62,6 +63,8 @@ export function ProposalEditor({ id }: { id: string }) {
   const [pdfMenu, setPdfMenu] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [desktopAssistant, setDesktopAssistant] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [fillRequest, setFillRequest] = useState<{ documentId: string; nonce: number } | null>(null)
   const [checklist, setChecklist] = useState<{ id: string; label: string; done: boolean; custom: boolean }[]>([])
   const [attachments, setAttachments] = useState<{ id: string; name: string; typeLabel: string; validityLabel: string; expiresAt: string | null }[]>([])
@@ -69,6 +72,23 @@ export function ProposalEditor({ id }: { id: string }) {
   const newTitleRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const tenderId = remote?.tenderId ?? ""
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)")
+    const stored = window.localStorage.getItem("portico.proposalAssistantOpen")
+    setDesktopAssistant(media.matches)
+    if (stored === "0") setAssistantOpen(false)
+    else if (stored === "1") setAssistantOpen(true)
+    else setAssistantOpen(media.matches)
+    const onChange = () => setDesktopAssistant(media.matches)
+    media.addEventListener("change", onChange)
+    return () => media.removeEventListener("change", onChange)
+  }, [])
+
+  function setAssistant(open: boolean) {
+    setAssistantOpen(open)
+    window.localStorage.setItem("portico.proposalAssistantOpen", open ? "1" : "0")
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -161,7 +181,7 @@ export function ProposalEditor({ id }: { id: string }) {
   const proposalTitle = formatProposalTitle(remote.title)
   function startFill(documentId: string) {
     setActive(documentId)
-    setAssistantOpen(true)
+    setAssistant(true)
     setFillRequest({ documentId, nonce: Date.now() })
   }
   function currentSections() {
@@ -278,33 +298,9 @@ export function ProposalEditor({ id }: { id: string }) {
             <MessageCircle className="size-4" />
             Preencher com IA (perguntas)
           </Button>
-          <ContextChatDrawer
-            scope="proposal"
-            id={remote.id}
-            documentId={activeDocument?.id}
-            open={assistantOpen}
-            onOpenChange={setAssistantOpen}
-            fillRequest={fillRequest}
-            canInsert={canEdit}
-            onProposalUpdated={async () => {
-              const body = await fetchProposal(remote.id)
-              setRemote(body.proposal)
-              setDirty(false)
-            }}
-            onInsert={(text) => {
-              const activeId = activeDocument?.id ?? active
-              const current = sections[activeId] ?? "<p></p>"
-              const escaped = text
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/\n/g, "<br/>")
-              const next = writeLayout(writeDocuments({ ...currentSections(), [activeId]: `${current}<p>${escaped}</p>` }, documents), layout)
-              setBuffer(next)
-              setDirty(true)
-              saveVersion(next, "Texto inserido a partir do assistente.")
-            }}
-          />
+          <Button type="button" variant="outline" onClick={() => setAssistant(true)}>
+            Assistente IA
+          </Button>
           {tender?.deadline ? (
             <Button
               type="button"
@@ -423,7 +419,7 @@ export function ProposalEditor({ id }: { id: string }) {
         </div>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)_260px]">
+      <div className={assistantOpen && desktopAssistant ? "grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)_340px]" : "grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)]"}>
         <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-medium">Documentos</h2>
@@ -512,6 +508,39 @@ export function ProposalEditor({ id }: { id: string }) {
               </Button>
             </div>
           ) : null}
+          <button type="button" className="mt-3 text-left text-xs font-medium text-[#185abd]" onClick={() => setToolsOpen((open) => !open)}>
+            {toolsOpen ? "Ocultar ferramentas" : "Ferramentas da proposta"}
+          </button>
+          {toolsOpen ? (
+            <div className="mt-2 flex flex-col gap-3">
+              <ProposalNotes proposalId={proposalId} documentId={activeDocument?.id ?? ""} canEdit={canEdit} />
+              <ProposalTools
+                proposalId={proposalId}
+                canEdit={canEdit}
+                activeId={activeDocument?.id ?? "identificacao"}
+                activeTitle={activeDocument?.title ?? "Documento"}
+                sections={sections}
+                checklist={checklist}
+                attachments={attachments}
+                onChecklist={setChecklist}
+                onAttachments={setAttachments}
+                onApplySections={(next, nextNote) => saveVersion(next, nextNote)}
+              />
+              <div className="rounded-xl border bg-card p-3">
+                <h2 className="text-sm font-medium">Histórico</h2>
+                <ol className="mt-3 flex flex-col gap-2">
+                  {[...versions].reverse().slice(0, historyOpen ? versions.length : 4).map((version) => (
+                    <li key={version.id}>
+                      <button type="button" onClick={() => setViewingId(version.id)} className={cn("w-full rounded-lg border px-3 py-2 text-left", viewing.id === version.id ? "border-[#185abd]" : "border-transparent hover:bg-muted")}>
+                        <span className="text-sm font-medium">Versão {version.versionNumber}</span>
+                        <span className="mt-1 block text-xs leading-5">{version.note}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="grid min-h-0 min-w-0 gap-4 overflow-hidden">
@@ -565,64 +594,51 @@ export function ProposalEditor({ id }: { id: string }) {
           />
         </div>
 
-        <aside className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
-          <ProposalNotes proposalId={proposalId} documentId={activeDocument?.id ?? ""} canEdit={canEdit} />
-          <ProposalTools
-            proposalId={proposalId}
-            canEdit={canEdit}
-            activeId={activeDocument?.id ?? "identificacao"}
-            activeTitle={activeDocument?.title ?? "Documento"}
-            sections={sections}
-            checklist={checklist}
-            attachments={attachments}
-            onChecklist={setChecklist}
-            onAttachments={setAttachments}
-            onApplySections={(next, nextNote) => saveVersion(next, nextNote)}
-          />
-        <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
-          <h2 className="text-sm font-medium">Histórico</h2>
-          <ol className="mt-3 flex flex-col gap-2">
-            {[...versions].reverse().slice(0, historyOpen ? versions.length : 4).map((version) => (
-              <li key={version.id}>
-                <button
-                  type="button"
-                  onClick={() => setViewingId(version.id)}
-                  className={cn("w-full rounded-lg border px-3 py-2 text-left", viewing.id === version.id ? "border-[#185abd]" : "border-transparent hover:bg-muted")}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">Versão {version.versionNumber}</span>
-                    {version.id === latest.id ? <span className="rounded-full bg-[#185abd] px-2 py-0.5 text-[10px] text-white">Atual</span> : null}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {version.author || "Conta"} · {formatDateTime(version.createdAt)}
-                  </span>
-                  <span className="mt-1 block text-xs leading-5">{version.note}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          {canEdit ? (
-            <div className="mt-3 flex flex-col gap-2">
-              <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nota desta versão (opcional)" className="h-9" />
-              <Button type="button" onClick={() => saveVersion()}>Guardar versão</Button>
-            </div>
-          ) : null}
-          {!isLatest && can("propostas") ? (
-            <Button
-              className="mt-3 w-full"
-              variant="outline"
-              onClick={() => saveVersion(viewing.sections, `Restaurada a partir da versão ${viewing.versionNumber}.`)}
-            >
-              Restaurar como nova versão
-            </Button>
-          ) : null}
-          {versions.length > 4 ? (
-            <Button type="button" variant="ghost" className="mt-2" onClick={() => setHistoryOpen((open) => !open)}>
-              {historyOpen ? "Mostrar menos" : "Ver histórico completo"}
-            </Button>
-          ) : null}
-        </div>
-        </aside>
+        {assistantOpen ? (
+          <div className={desktopAssistant ? "hidden min-h-0 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white lg:block" : "contents"}>
+            <ContextChatDrawer
+              scope="proposal"
+              id={remote.id}
+              documentId={activeDocument?.id}
+              documentTitle={activeDocument?.title}
+              documentHtml={sections[activeDocument?.id ?? ""] ?? ""}
+              checklist={checklist}
+              layout={desktopAssistant ? "docked" : "overlay"}
+              open={assistantOpen}
+              onOpenChange={setAssistant}
+              onCollapse={() => setAssistant(false)}
+              fillRequest={fillRequest}
+              canInsert={canEdit}
+              onGenerateDocument={async () => {
+                const body = await fetchProposal(remote.id)
+                setRemote(body.proposal)
+                setDirty(false)
+              }}
+              onProposalUpdated={async () => {
+                const body = await fetchProposal(remote.id)
+                setRemote(body.proposal)
+                setDirty(false)
+              }}
+              onInsert={(text) => {
+                const activeId = activeDocument?.id ?? active
+                const current = sections[activeId] ?? "<p></p>"
+                const escaped = text
+                  .replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;")
+                  .replace(/\n/g, "<br/>")
+                const next = writeLayout(writeDocuments({ ...currentSections(), [activeId]: `${current}<p>${escaped}</p>` }, documents), layout)
+                setBuffer(next)
+                setDirty(true)
+                saveVersion(next, "Texto inserido a partir do assistente.")
+              }}
+            />
+          </div>
+        ) : (
+          <span className="lg:hidden">
+            <AssistantLauncherButton onClick={() => setAssistant(true)} />
+          </span>
+        )}
       </div>
     </div>
   )

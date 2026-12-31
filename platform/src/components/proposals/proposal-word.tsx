@@ -419,7 +419,7 @@ export function ProposalWord({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-0 border-b border-[#d8dde6] bg-[#f7f8fa] px-2 py-2">
+      <div className="flex flex-nowrap gap-0 overflow-x-auto border-b border-[#d8dde6] bg-[#f7f8fa] px-2 py-2">
         {tab === "base" ? (
           <>
             <Group label="Área de Transferência">
